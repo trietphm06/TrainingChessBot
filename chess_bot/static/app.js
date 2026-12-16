@@ -90,6 +90,7 @@ const el = {
   hdrElo: document.getElementById("hdr-elo"),
   hdrGames: document.getElementById("hdr-games"),
   hdrPos: document.getElementById("hdr-positions"),
+  hdrMemories: document.getElementById("hdr-memories"),
   hdrDevice: document.getElementById("hdr-device"),
   trainBadge: document.getElementById("train-state-badge"),
   coachBadge: document.getElementById("coach-badge"),
@@ -177,6 +178,9 @@ function renderStatus(status) {
   el.hdrElo.title = status.eval_tier ? `Benchmark: ${status.eval_tier}` : "";
   el.hdrGames.textContent = `${status.total_games} (${status.human_games} human)`;
   el.hdrPos.textContent = `${status.total_positions} positions`;
+  if (el.hdrMemories) {
+    el.hdrMemories.textContent = `${status.memory_count || 0} learned`;
+  }
   el.hdrDevice.textContent = status.train_device;
 
   el.trainBadge.textContent = status.is_training ? "Training" : "Idle";
@@ -799,7 +803,11 @@ function renderBotAnalysis(analysis) {
     return;
   }
 
-  el.botMeta.textContent = `Gen ${analysis.generation} • ${analysis.think_ms} ms • ${analysis.move_san}`;
+  const memTag =
+    analysis.memory_recalled && analysis.memory_info
+      ? ` • Recalled (${analysis.memory_info.reason})`
+      : "";
+  el.botMeta.textContent = `Gen ${analysis.generation} • ${analysis.think_ms} ms • ${analysis.move_san}${memTag}`;
   const whiteEval = analysis.white_eval;
   const pct = Math.max(4, Math.min(96, 50 + whiteEval * 46));
   el.evalWhite.style.height = `${pct}%`;
@@ -850,7 +858,10 @@ function renderGameBanner(g) {
   if (g.learned && g.learning_summary) {
     const s = g.learning_summary;
     const fixNote = s.blunders_fixed ? `, ${s.blunders_fixed} blunders corrected by ${s.coach_backend}` : "";
-    msg += ` Bot learned from this game → Gen ${s.generation} (Loss: ${s.total_loss.toFixed(3)}, +${s.samples_added} samples${fixNote}).`;
+    const memNote = s.memories_added ? `, +${s.memories_added} board memories` : "";
+    const lessonNote =
+      s.lessons && s.lessons.length > 0 ? ` Key fixes: ${s.lessons.join(", ")}.` : "";
+    msg += ` Bot learned from this game → Gen ${s.generation} (Loss: ${s.total_loss.toFixed(3)}, +${s.samples_added} samples${fixNote}${memNote}).${lessonNote}`;
   }
   el.banner.textContent = msg;
 }

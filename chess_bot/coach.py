@@ -191,6 +191,30 @@ def _quiescence(board: chess.Board, alpha: int, beta: int, depth: int) -> int:
     return alpha
 
 
+def tactical_leaf_eval(board: chess.Board) -> float:
+    """Fast 1-ply quiescence evaluation in [-1, 1] from `board.turn` perspective."""
+    cp = _quiescence(board, -100000, 100000, depth=1)
+    return float(math.tanh(cp / 450.0))
+
+
+def tactical_move_priors(board: chess.Board, action_map: dict[int, chess.Move]) -> np.ndarray:
+    """Build lightweight tactical prior probabilities over legal actions (captures/checks/center)."""
+    priors = np.zeros(NUM_ACTIONS, dtype=np.float32)
+    if not action_map:
+        return priors
+    actions = list(action_map.keys())
+    scores = np.array(
+        [min(_move_order_score(board, action_map[a]), 18000) / 3500.0 for a in actions],
+        dtype=np.float64,
+    )
+    scores -= scores.max()
+    weights = np.exp(scores)
+    weights /= weights.sum()
+    for a, w in zip(actions, weights):
+        priors[a] = float(w)
+    return priors
+
+
 def _alphabeta(
     board: chess.Board,
     depth: int,

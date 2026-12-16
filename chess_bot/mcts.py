@@ -11,6 +11,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from .coach import tactical_leaf_eval, tactical_move_priors
 from .encoding import NUM_ACTIONS, board_to_planes, legal_action_mask
 
 
@@ -41,6 +42,7 @@ class MCTS:
         dirichlet_alpha: float = 0.3,
         dirichlet_epsilon: float = 0.25,
         eval_batch_size: int = 8,
+        tactical_weight: float = 0.0,
     ) -> None:
         self.model = model
         self.device = device
@@ -48,6 +50,7 @@ class MCTS:
         self.dirichlet_alpha = dirichlet_alpha
         self.dirichlet_epsilon = dirichlet_epsilon
         self.eval_batch_size = max(1, eval_batch_size)
+        self.tactical_weight = min(max(float(tactical_weight), 0.0), 0.6)
 
     @torch.inference_mode()
     def _evaluate_batch(
@@ -62,12 +65,19 @@ class MCTS:
             values_cpu = [float(values_cpu)]
 
         results: list[tuple[np.ndarray, float, dict[int, chess.Move]]] = []
+        w_tac = self.tactical_weight
         for idx, b in enumerate(boards):
             mask, action_map = legal_action_mask(b)
             row = logits_cpu[idx].clone()
             row[~torch.from_numpy(mask)] = -1e9
             priors = F.softmax(row, dim=0).numpy()
-            results.append((priors, float(values_cpu[idx]), action_map))
+            val = float(values_cpu[idx])
+            if w_tac > 0.0:
+                tac_priors = tactical_move_priors(b, action_map)
+                priors = (1.0 - w_tac * 0.65) * priors + (w_tac * 0.65) * tac_priors
+                tac_val = tactical_leaf_eval(b)
+                val = (1.0 - w_tac) * val + w_tac * tac_val
+            results.append((priors, val, action_map))
         return results
 
     @staticmethod
@@ -148,6 +158,7 @@ class MCTS:
         add_dirichlet: bool = False,
         root_node: MCTSNode | None = None,
         avoid_repetition: bool = True,
+        book_move: chess.Move | None = None,
     ) -> dict[str, Any]:
         """Run batched MCTS from `board` and return move, pi, value, candidates, and root_node."""
         self.model.eval()
@@ -168,6 +179,18 @@ class MCTS:
 
         if not root.children:
             raise ValueError("MCTS.search called on a terminal board with no legal moves.")
+
+        book_action: int | None = None
+        if book_move is not None:
+            for a, mv in root.action_to_move.items():
+                if mv == book_move and a in root.children:
+                    book_action = a
+                    root.children[a].prior = max(root.children[a].prior, 0.70)
+                    total_p = sum(c.prior for c in root.children.values())
+                    if total_p > 0:
+                        for c in root.children.values():
+                            c.prior /= total_p
+                    break
 
         if add_dirichlet:
             self._add_dirichlet_noise(root)
@@ -275,6 +298,16 @@ class MCTS:
         chosen_action = actions[chosen_idx]
         chosen_move = root.action_to_move[chosen_action]
 
+        # During human/eval play, honor recalled KnowledgeBook move unless MCTS found a clearly better line
+        used_book = False
+        if book_action is not None and not add_dirichlet and temperature <= 0.15:
+            book_q = root.children[book_action].q_value
+            chosen_q = root.children[chosen_action].q_value
+            if chosen_action == book_action or chosen_q < book_q + 0.35:
+                chosen_action = book_action
+                chosen_move = root.action_to_move[book_action]
+                used_book = True
+
         total_v = max(int(visits.sum()), 1)
         ranked = sorted(
             actions,
@@ -304,4 +337,5 @@ class MCTS:
             "raw_value": root_value,
             "candidates": candidates,
             "root_node": root,
+            "used_book": used_book,
         }

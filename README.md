@@ -6,8 +6,10 @@ An **AlphaZero-mini** chess bot built with **PyTorch**, **Monte Carlo Tree Searc
 
 - **Continual Game-by-Game Learning**: Automatically updates the Policy + Value neural network after every human-vs-bot game or training game.
 - **Zero-Setup Tactical Coach (with Optional Stockfish Auto-Upgrade)**: Works **100% out of the box** after `pip install -r requirements.txt` using the built-in pure-Python tactical engine, and automatically upgrades to **Stockfish UCI** if Stockfish is installed on your machine.
-- **Persistent Brain & One-Click Reset**:
-  - Trained weights, replay buffer, and metrics are persisted automatically under `data/` (`checkpoints/latest.pt`, `replay_buffer.npz`, `metrics.json`) so the bot remembers what it learned across restarts.
+- **Persistent Brain, Trap Memory & One-Click Reset**:
+  - Trained weights, replay buffer, learned trap/opening memory (`knowledge_book.json`), and metrics are persisted automatically under `data/` so the bot remembers blunders and openings across games and restarts.
+  - When you punish the bot with a trap or blunder, the Coach records the exact correction in `Memory Bank`, displays the key lessons learned, and recalls the counter-move in future rematches.
+  - Progressive MCTS tactical awareness ramps smoothly from `Gen 0` to `Gen 20+` alongside clean coach-verified distillation so real playing strength visibly improves within 10–20 games.
   - Includes a **Reset Brain** button with confirmation dialog in the Web UI (`POST /api/training/reset`) to wipe learned weights and return to `Gen 0` (`100` Elo).
   - Supports **Quick Batch Self-Play** (`+10`, `+25`, `+50`, `+100` games) or continuous background self-play with live progress tracking.
 - **Interactive Web Studio**: Click or drag-and-drop chessboard, right-click square highlights & right-drag arrows (including knight L-arrows), promotion picker, live evaluation bar, top MCTS candidate move breakdown, Loss / Elo progression charts, and a built-in **Game Review & Replay** mode (`Best`/`Good`/`Inaccuracy`/`Mistake`/`Blunder` grading, accuracy %, eval graph, and best-move arrows).

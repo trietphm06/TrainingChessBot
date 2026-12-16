@@ -125,6 +125,7 @@ def test_trainer_selfplay_and_persistence(tmp_path: Path):
         checkpoint_dir=tmp_path / "data/checkpoints",
         replay_path=tmp_path / "data/replay_buffer.pt",
         metrics_path=tmp_path / "data/metrics.json",
+        knowledge_path=tmp_path / "data/knowledge_book.json",
         games_dir=tmp_path / "data/games",
         channels=32,
         num_res_blocks=2,
@@ -151,6 +152,58 @@ def test_trainer_selfplay_and_persistence(tmp_path: Path):
     assert reloaded.generation == 1
     assert reloaded.selfplay_games == 1
     assert len(reloaded.replay) == len(trainer.replay)
+    assert len(reloaded.knowledge_book) == len(trainer.knowledge_book)
+
+
+def test_knowledge_book_remembers_trap(tmp_path: Path):
+    cfg = BotConfig(
+        data_dir=tmp_path / "data",
+        checkpoint_dir=tmp_path / "data/checkpoints",
+        replay_path=tmp_path / "data/replay_buffer.pt",
+        metrics_path=tmp_path / "data/metrics.json",
+        knowledge_path=tmp_path / "data/knowledge_book.json",
+        games_dir=tmp_path / "data/games",
+        channels=32,
+        num_res_blocks=2,
+        train_steps_per_human_game=2,
+        batch_size=8,
+        eval_interval_games=999,
+        device="cpu",
+    )
+    trainer = ChessBotTrainer(cfg)
+
+    # Simulate human Scholar's-mating the bot after bot blundered g8h6
+    ucis = ["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8h6", "h5f7"]
+    b = chess.Board()
+    records = []
+    moves = []
+    for u in ucis:
+        mv = chess.Move.from_uci(u)
+        pi = np.zeros(NUM_ACTIONS, dtype=np.float32)
+        pi[move_to_action(mv, b.turn)] = 1.0
+        records.append({"planes": board_to_planes(b), "pi": pi, "turn": b.turn})
+        moves.append(mv)
+        b.push(mv)
+
+    summary = trainer.learn_from_human_game(
+        records=records,
+        moves=moves,
+        winner=chess.WHITE,
+        human_color=chess.WHITE,
+        termination="checkmate",
+    )
+    assert summary["blunders_fixed"] >= 1
+    assert summary["memories_added"] >= 1
+    assert len(summary["lessons"]) >= 1
+
+    # On rematch at the exact trap position, bot recalls a defensive move and avoids g8h6
+    rematch_board = chess.Board()
+    for u in ["e2e4", "e7e5", "d1h5", "b8c6", "f1c4"]:
+        rematch_board.push(chess.Move.from_uci(u))
+
+    res = trainer.select_move(rematch_board, num_simulations=12, temperature=0.0)
+    assert res["memory_recalled"] is True
+    assert res["move"] != chess.Move.from_uci("g8h6")
 
 
 def test_web_api_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -159,6 +212,7 @@ def test_web_api_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         checkpoint_dir=tmp_path / "data/checkpoints",
         replay_path=tmp_path / "data/replay_buffer.pt",
         metrics_path=tmp_path / "data/metrics.json",
+        knowledge_path=tmp_path / "data/knowledge_book.json",
         games_dir=tmp_path / "data/games",
         channels=32,
         num_res_blocks=2,

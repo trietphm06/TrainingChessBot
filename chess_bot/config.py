@@ -21,6 +21,7 @@ class BotConfig:
     checkpoint_dir: Path = Path("data/checkpoints")
     replay_path: Path = Path("data/replay_buffer.pt")
     metrics_path: Path = Path("data/metrics.json")
+    knowledge_path: Path = Path("data/knowledge_book.json")
     games_dir: Path = Path("data/games")
 
     # Neural Network (compact ResNet tuned for laptop CPU/MPS responsiveness)
@@ -44,9 +45,9 @@ class BotConfig:
     learning_rate: float = 1e-3
     weight_decay: float = 1e-4
     grad_clip_norm: float = 1.0
-    train_steps_per_selfplay_game: int = 8
-    train_steps_per_human_game: int = 16
-    human_sample_repeat: int = 2
+    train_steps_per_selfplay_game: int = 16
+    train_steps_per_human_game: int = 24
+    human_sample_repeat: int = 3
     eval_interval_games: int = 5
     eval_games: int = 4
     eval_mcts_sims: int = 24
@@ -60,8 +61,9 @@ class BotConfig:
     training_mode: str = "coach"  # "coach" | "sparring" | "selfplay"
     stockfish_path: str | None = None
     coach_time_limit: float = 0.015
-    coach_max_positions_per_game: int = 12
+    coach_max_positions_per_game: int = 32
     sparring_skill_level: int = 1
+    max_knowledge_entries: int = 5000
 
     # Device
     device: str = ""
@@ -73,6 +75,7 @@ class BotConfig:
         self.checkpoint_dir = Path(self.checkpoint_dir)
         self.replay_path = Path(self.replay_path)
         self.metrics_path = Path(self.metrics_path)
+        self.knowledge_path = Path(self.knowledge_path)
         self.games_dir = Path(self.games_dir)
 
     def ensure_dirs(self) -> None:

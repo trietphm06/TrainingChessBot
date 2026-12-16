@@ -194,6 +194,7 @@ class ChessBotTrainer:
         self.eval_tier_label: str = "Tier 1 (~600 Elo)"
         self.history: list[dict[str, Any]] = []
         self.recent_games: list[dict[str, Any]] = []
+        self.knowledge_book: dict[str, dict[str, Any]] = {}
         self._review_cache: dict[str, dict[str, Any]] = {}
 
         # Background self-play thread controls
@@ -245,6 +246,14 @@ class ChessBotTrainer:
             except Exception:
                 pass
 
+        if self.config.knowledge_path.exists():
+            try:
+                kb = json.loads(self.config.knowledge_path.read_text(encoding="utf-8"))
+                if isinstance(kb, dict):
+                    self.knowledge_book = kb
+            except Exception:
+                self.knowledge_book = {}
+
     def save_state(self, save_replay: bool = True) -> None:
         with self._lock:
             ckpt = {
@@ -267,6 +276,8 @@ class ChessBotTrainer:
                 "selfplay_games": self.selfplay_games,
                 "human_games": self.human_games,
                 "total_positions": len(self.replay),
+                "memory_count": len(self.knowledge_book),
+                "tactical_skill": min(100, round(self._tactical_weight() / 0.55 * 100)),
                 "total_train_steps": self.total_train_steps,
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,
@@ -278,6 +289,43 @@ class ChessBotTrainer:
                 json.dumps(metrics, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            self.config.knowledge_path.write_text(
+                json.dumps(self.knowledge_book, ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+    def _tactical_weight(self) -> float:
+        """Progressively ramp MCTS tactical awareness from 0.0 (Gen 0) to 0.55 (Gen 20+)."""
+        return min(0.55, 0.55 * (self.generation / 20.0))
+
+    def lookup_book_move(self, board: chess.Board) -> tuple[chess.Move | None, dict[str, Any] | None]:
+        """Look up an exact learned trap-counter or opening move from `knowledge_book`."""
+        with self._lock:
+            entry = self.knowledge_book.get(board.epd())
+            if not entry:
+                return None, None
+            try:
+                mv = chess.Move.from_uci(entry["uci"])
+            except Exception:
+                return None, None
+            if mv not in board.legal_moves:
+                return None, None
+            return mv, dict(entry)
+
+    def _store_knowledge_entries(self, updates: list[tuple[str, dict[str, Any]]]) -> int:
+        if not updates:
+            return 0
+        added = 0
+        with self._lock:
+            for epd, payload in updates:
+                if epd not in self.knowledge_book:
+                    added += 1
+                self.knowledge_book[epd] = payload
+            overflow = len(self.knowledge_book) - self.config.max_knowledge_entries
+            if overflow > 0:
+                for old_key in list(self.knowledge_book.keys())[:overflow]:
+                    del self.knowledge_book[old_key]
+        return added
 
     def make_mcts(self) -> MCTS:
         return MCTS(
@@ -286,6 +334,7 @@ class ChessBotTrainer:
             c_puct=self.config.c_puct,
             dirichlet_alpha=self.config.dirichlet_alpha,
             dirichlet_epsilon=self.config.dirichlet_epsilon,
+            tactical_weight=self._tactical_weight(),
         )
 
     def select_move(
@@ -295,16 +344,21 @@ class ChessBotTrainer:
         temperature: float = 0.0,
         root_node: Any | None = None,
     ) -> dict[str, Any]:
-        """Run MCTS using the latest synced inference model (with optional subtree reuse)."""
+        """Run MCTS using the latest synced inference model + recalled KnowledgeBook memory."""
         sims = num_simulations or self.config.mcts_sims_play
         mcts = self.make_mcts()
-        return mcts.search(
+        book_mv, book_info = self.lookup_book_move(board)
+        res = mcts.search(
             board,
             num_simulations=sims,
             temperature=temperature,
             add_dirichlet=False,
             root_node=root_node,
+            book_move=book_mv,
         )
+        res["memory_recalled"] = bool(res.get("used_book"))
+        res["memory_info"] = book_info if res.get("used_book") else None
+        return res
 
     def _run_gradient_steps(self, num_steps: int) -> dict[str, float]:
         if len(self.replay) < 8:
@@ -355,11 +409,12 @@ class ChessBotTrainer:
         white_z: float,
         focus_color: chess.Color | None = None,
         start_fen: str = chess.STARTING_FEN,
-    ) -> tuple[list[tuple[np.ndarray, np.ndarray, float]], int]:
-        """Use Stockfish/tactical coach to grade moves and generate corrected policy/value targets."""
+        record_memory: bool = True,
+    ) -> tuple[list[tuple[np.ndarray, np.ndarray, float]], int, list[tuple[str, dict[str, Any]]], list[str]]:
+        """Use coach to grade moves, create training targets, and extract KnowledgeBook memories."""
         n = len(moves)
         if n == 0:
-            return [], 0
+            return [], 0, [], []
 
         candidate_indices = list(range(n))
         b = chess.Board(start_fen)
@@ -381,26 +436,61 @@ class ChessBotTrainer:
             selected = set(candidate_indices)
 
         reviewed: list[tuple[np.ndarray, np.ndarray, float]] = []
+        book_updates: list[tuple[str, dict[str, Any]]] = []
+        lessons: list[str] = []
         blunders_fixed = 0
         b = chess.Board(start_fen)
         for i, mv in enumerate(moves):
             if i in selected:
                 ev = self.coach.evaluate_position(b, played_move=mv, multipv=3)
                 z_outcome = white_z if b.turn == chess.WHITE else -white_z
-                blended_v = 0.75 * ev["value"] + 0.25 * z_outcome
+                blended_v = 0.80 * ev["value"] + 0.20 * z_outcome
                 pi_mcts = pis_list[i]
                 if pi_mcts is not None:
-                    blended_pi = 0.85 * ev["pi"] + 0.15 * pi_mcts
+                    blended_pi = 0.90 * ev["pi"] + 0.10 * pi_mcts
                 else:
                     blended_pi = ev["pi"]
 
                 reviewed.append((planes_list[i], blended_pi, blended_v))
+                best_mv: chess.Move = ev["best_move"]
+                best_san = b.san(best_mv)
+                played_san = b.san(mv)
+
                 if ev["is_blunder"]:
                     blunders_fixed += 1
                     reviewed.append((planes_list[i], ev["pi"], ev["value"]))
+                    reviewed.append((planes_list[i], ev["pi"], ev["value"]))
+                    if record_memory:
+                        book_updates.append(
+                            (
+                                b.epd(),
+                                {
+                                    "uci": best_mv.uci(),
+                                    "san": best_san,
+                                    "reason": "blunder_fix",
+                                    "gen": self.generation + 1,
+                                },
+                            )
+                        )
+                    if len(lessons) < 3:
+                        move_num = (i // 2) + 1
+                        dots = "." if b.turn == chess.WHITE else "..."
+                        lessons.append(f"{move_num}{dots}{played_san}? -> {best_san}")
+                elif record_memory and i < 12:
+                    book_updates.append(
+                        (
+                            b.epd(),
+                            {
+                                "uci": best_mv.uci(),
+                                "san": best_san,
+                                "reason": "opening",
+                                "gen": self.generation + 1,
+                            },
+                        )
+                    )
             b.push(mv)
 
-        return reviewed, blunders_fixed
+        return reviewed, blunders_fixed, book_updates, lessons
 
     def play_selfplay_game(
         self,
@@ -492,33 +582,40 @@ class ChessBotTrainer:
             termination = "ply_cap_adjudicated"
 
         blunders_fixed = 0
+        memories_added = 0
         coach_samples: list[tuple[np.ndarray, np.ndarray, float]] = []
+        book_updates: list[tuple[str, dict[str, Any]]] = []
         if active_mode in ("coach", "sparring"):
             focus = bot_sparring_color if active_mode == "sparring" else None
-            coach_samples, blunders_fixed = self._coach_review_game(
+            coach_samples, blunders_fixed, book_updates, _ = self._coach_review_game(
                 moves=moves,
                 planes_list=planes_list,
                 pis_list=pis_list,
                 white_z=white_z,
                 focus_color=focus,
+                record_memory=True,
             )
+            memories_added = self._store_knowledge_entries(book_updates[:8])
 
         with self._lock:
             is_threefold = draw_term == "threefold_repetition" or (
                 outcome is not None
                 and outcome.termination == chess.Termination.FIVEFOLD_REPETITION
             )
-            for planes, pi, turn in zip(planes_list, pis_list, turns_list):
-                if pi is not None:
-                    if is_threefold:
-                        z = -self.config.repetition_contempt
-                    else:
-                        z = white_z if turn == chess.WHITE else -white_z
-                    self.replay.add_dense(planes, pi, z)
-            for c_planes, c_pi, c_v in coach_samples:
-                self.replay.add_dense(c_planes, c_pi, c_v)
+            if active_mode == "selfplay":
+                for planes, pi, turn in zip(planes_list, pis_list, turns_list):
+                    if pi is not None:
+                        if is_threefold:
+                            z = -self.config.repetition_contempt
+                        else:
+                            z = white_z if turn == chess.WHITE else -white_z
+                        self.replay.add_dense(planes, pi, z)
+            else:
+                # Coach/sparring modes only train on clean coach-evaluated samples
+                for c_planes, c_pi, c_v in coach_samples:
+                    self.replay.add_dense(c_planes, c_pi, c_v)
 
-        steps = self.config.train_steps_per_selfplay_game + (4 if coach_samples else 0)
+        steps = self.config.train_steps_per_selfplay_game
         losses = self._run_gradient_steps(steps)
 
         with self._lock:
@@ -609,17 +706,22 @@ class ChessBotTrainer:
             result_str = "0-1"
 
         coach_samples: list[tuple[np.ndarray, np.ndarray, float]] = []
+        book_updates: list[tuple[str, dict[str, Any]]] = []
+        lessons: list[str] = []
         blunders_fixed = 0
+        memories_added = 0
         if self.config.training_mode != "selfplay":
             bot_color = not human_color
-            coach_samples, blunders_fixed = self._coach_review_game(
+            coach_samples, blunders_fixed, book_updates, lessons = self._coach_review_game(
                 moves=moves,
                 planes_list=[rec["planes"] for rec in records],
                 pis_list=[rec["pi"] for rec in records],
                 white_z=white_z,
                 focus_color=bot_color,
                 start_fen=start_fen,
+                record_memory=True,
             )
+            memories_added = self._store_knowledge_entries(book_updates)
 
         with self._lock:
             for _ in range(self.config.human_sample_repeat):
@@ -679,6 +781,8 @@ class ChessBotTrainer:
                 "eval_tier": self.eval_tier_label,
                 "samples_added": len(records) * self.config.human_sample_repeat + len(coach_samples),
                 "blunders_fixed": blunders_fixed,
+                "memories_added": memories_added,
+                "lessons": lessons,
                 "coach_backend": self.coach.backend_name if coach_samples else None,
                 "timestamp": now_iso,
             }
@@ -831,12 +935,14 @@ class ChessBotTrainer:
             turns_list.append(b.turn)
             b.push(mv)
 
-        coach_samples, blunders_fixed = self._coach_review_game(
+        coach_samples, blunders_fixed, book_updates, _ = self._coach_review_game(
             moves=moves,
             planes_list=planes_list,
             pis_list=pis_list,
             white_z=white_z,
+            record_memory=True,
         )
+        self._store_knowledge_entries(book_updates)
 
         with self._lock:
             for planes, pi, turn in zip(planes_list, pis_list, turns_list):
@@ -1003,6 +1109,7 @@ class ChessBotTrainer:
             self.baseline_win_rate = None
             self.history = []
             self.recent_games = []
+            self.knowledge_book.clear()
             self._review_cache.clear()
             self.session_games_done = 0
             self.target_selfplay_games = None
@@ -1011,6 +1118,7 @@ class ChessBotTrainer:
             self._latest_ckpt_path().unlink(missing_ok=True)
             self.config.replay_path.with_suffix(".npz").unlink(missing_ok=True)
             self.config.metrics_path.unlink(missing_ok=True)
+            self.config.knowledge_path.unlink(missing_ok=True)
             self._sync_infer_model()
         return self.get_status()
 
@@ -1023,6 +1131,8 @@ class ChessBotTrainer:
                 "selfplay_games": self.selfplay_games,
                 "human_games": self.human_games,
                 "total_positions": len(self.replay),
+                "memory_count": len(self.knowledge_book),
+                "tactical_skill": min(100, round(self._tactical_weight() / 0.55 * 100)),
                 "total_train_steps": self.total_train_steps,
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,

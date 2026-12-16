@@ -169,6 +169,8 @@ def _apply_bot_move(session: GameSession, trainer: ChessBotTrainer) -> None:
         "think_ms": elapsed_ms,
         "generation": trainer.generation,
         "candidates": res["candidates"],
+        "memory_recalled": res.get("memory_recalled", False),
+        "memory_info": res.get("memory_info"),
     }
 
 
