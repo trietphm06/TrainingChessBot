@@ -130,6 +130,7 @@ def board_to_pgn(
     white_name: str,
     black_name: str,
     result: str,
+    start_fen: str = chess.STARTING_FEN,
 ) -> str:
     game = chess.pgn.Game()
     game.headers["Event"] = "TrainingChestBot Continual Learning"
@@ -137,6 +138,8 @@ def board_to_pgn(
     game.headers["White"] = white_name
     game.headers["Black"] = black_name
     game.headers["Result"] = result
+    if start_fen != chess.STARTING_FEN:
+        game.setup(chess.Board(start_fen))
 
     node = game
     for mv in moves:
@@ -188,8 +191,10 @@ class ChessBotTrainer:
         self.total_train_steps: int = 0
         self.elo_estimate: float = self.config.initial_elo
         self.baseline_win_rate: float | None = None
+        self.eval_tier_label: str = "Tier 1 (~600 Elo)"
         self.history: list[dict[str, Any]] = []
         self.recent_games: list[dict[str, Any]] = []
+        self._review_cache: dict[str, dict[str, Any]] = {}
 
         # Background self-play thread controls
         self._bg_thread: threading.Thread | None = None
@@ -265,6 +270,7 @@ class ChessBotTrainer:
                 "total_train_steps": self.total_train_steps,
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,
+                "eval_tier": self.eval_tier_label,
                 "history": self.history[-500:],
                 "recent_games": self.recent_games[-30:],
             }
@@ -287,11 +293,18 @@ class ChessBotTrainer:
         board: chess.Board,
         num_simulations: int | None = None,
         temperature: float = 0.0,
+        root_node: Any | None = None,
     ) -> dict[str, Any]:
-        """Run MCTS using the latest synced inference model."""
+        """Run MCTS using the latest synced inference model (with optional subtree reuse)."""
         sims = num_simulations or self.config.mcts_sims_play
         mcts = self.make_mcts()
-        return mcts.search(board, num_simulations=sims, temperature=temperature, add_dirichlet=False)
+        return mcts.search(
+            board,
+            num_simulations=sims,
+            temperature=temperature,
+            add_dirichlet=False,
+            root_node=root_node,
+        )
 
     def _run_gradient_steps(self, num_steps: int) -> dict[str, float]:
         if len(self.replay) < 8:
@@ -341,6 +354,7 @@ class ChessBotTrainer:
         pis_list: list[np.ndarray | None],
         white_z: float,
         focus_color: chess.Color | None = None,
+        start_fen: str = chess.STARTING_FEN,
     ) -> tuple[list[tuple[np.ndarray, np.ndarray, float]], int]:
         """Use Stockfish/tactical coach to grade moves and generate corrected policy/value targets."""
         n = len(moves)
@@ -348,7 +362,7 @@ class ChessBotTrainer:
             return [], 0
 
         candidate_indices = list(range(n))
-        b = chess.Board()
+        b = chess.Board(start_fen)
         turns: list[chess.Color] = []
         for mv in moves:
             turns.append(b.turn)
@@ -368,7 +382,7 @@ class ChessBotTrainer:
 
         reviewed: list[tuple[np.ndarray, np.ndarray, float]] = []
         blunders_fixed = 0
-        b = chess.Board()
+        b = chess.Board(start_fen)
         for i, mv in enumerate(moves):
             if i in selected:
                 ev = self.coach.evaluate_position(b, played_move=mv, multipv=3)
@@ -408,6 +422,7 @@ class ChessBotTrainer:
         moves: list[chess.Move] = []
 
         ply = 0
+        reuse_root = None
         while not board.is_game_over(claim_draw=True) and ply < self.config.max_game_plies:
             planes = board_to_planes(board)
             turns_list.append(board.turn)
@@ -418,6 +433,7 @@ class ChessBotTrainer:
                 pi = np.zeros(NUM_ACTIONS, dtype=np.float32)
                 pi[move_to_action(mv, board.turn)] = 1.0
                 pis_list.append(pi)
+                reuse_root = MCTS.advance_root(reuse_root, mv)
             else:
                 temp = 1.0 if ply < self.config.temp_threshold_plies else 0.05
                 res = mcts.search(
@@ -425,9 +441,11 @@ class ChessBotTrainer:
                     num_simulations=sims,
                     temperature=temp,
                     add_dirichlet=True,
+                    root_node=reuse_root,
                 )
                 pis_list.append(res["pi"])
                 mv = res["move"]
+                reuse_root = MCTS.advance_root(res["root_node"], mv)
 
             moves.append(mv)
             board.push(mv)
@@ -512,6 +530,7 @@ class ChessBotTrainer:
                 "coach_backend": self.coach.backend_name if active_mode != "selfplay" else None,
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,
+                "eval_tier": self.eval_tier_label,
                 "timestamp": now_iso,
             }
             self.history.append(record)
@@ -541,6 +560,7 @@ class ChessBotTrainer:
         winner: chess.Color | None,
         human_color: chess.Color,
         termination: str,
+        start_fen: str = chess.STARTING_FEN,
     ) -> dict[str, Any]:
         """
         Learn immediately from a completed (or resigned) Human vs Bot game.
@@ -569,6 +589,7 @@ class ChessBotTrainer:
                 pis_list=[rec["pi"] for rec in records],
                 white_z=white_z,
                 focus_color=bot_color,
+                start_fen=start_fen,
             )
 
         with self._lock:
@@ -604,7 +625,13 @@ class ChessBotTrainer:
 
             white_name = "Human" if human_color == chess.WHITE else f"Bot Gen-{self.generation - 1}"
             black_name = "Human" if human_color == chess.BLACK else f"Bot Gen-{self.generation - 1}"
-            pgn = board_to_pgn(moves, white_name=white_name, black_name=black_name, result=result_str)
+            pgn = board_to_pgn(
+                moves,
+                white_name=white_name,
+                black_name=black_name,
+                result=result_str,
+                start_fen=start_fen,
+            )
             now_iso = datetime.now(timezone.utc).isoformat()
             game_id = f"hu_{self.total_games}_{uuid.uuid4().hex[:6]}"
 
@@ -620,6 +647,7 @@ class ChessBotTrainer:
                 "plies": len(moves),
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,
+                "eval_tier": self.eval_tier_label,
                 "samples_added": len(records) * self.config.human_sample_repeat + len(coach_samples),
                 "blunders_fixed": blunders_fixed,
                 "coach_backend": self.coach.backend_name if coach_samples else None,
@@ -646,15 +674,29 @@ class ChessBotTrainer:
         return entry
 
     def _evaluate_vs_baseline_unlocked(self) -> float:
-        """Play a mini-match against the depth-1 material baseline to measure win rate & Elo."""
+        """Play a mini-match against the Elo ladder opponent closest to the bot's rating."""
         mcts = self.make_mcts()
         points = 0.0
         n_games = self.config.eval_games
+
+        if self.elo_estimate < 750.0:
+            tier = 1
+            opponent_elo = self.config.baseline_elo  # 600
+            self.eval_tier_label = "Tier 1 (~600 Elo)"
+        elif self.elo_estimate < 1200.0:
+            tier = 2
+            opponent_elo = 1000.0
+            self.eval_tier_label = "Tier 2 (~1000 Elo)"
+        else:
+            tier = 3
+            opponent_elo = 1400.0
+            self.eval_tier_label = "Tier 3 (~1400 Elo)"
 
         for idx in range(n_games):
             bot_color = chess.WHITE if idx % 2 == 0 else chess.BLACK
             board = chess.Board()
             ply = 0
+            reuse_root = None
             while not board.is_game_over(claim_draw=True) and ply < 120:
                 if board.turn == bot_color:
                     res = mcts.search(
@@ -662,16 +704,21 @@ class ChessBotTrainer:
                         num_simulations=self.config.eval_mcts_sims,
                         temperature=0.0,
                         add_dirichlet=False,
+                        root_node=reuse_root,
                     )
                     mv = res["move"]
+                    reuse_root = MCTS.advance_root(res["root_node"], mv)
                 else:
-                    mv = choose_baseline_move(board, depth=self.config.baseline_depth, noise=0.05)
+                    if tier == 1:
+                        mv = choose_baseline_move(board, depth=self.config.baseline_depth, noise=0.05)
+                    else:
+                        mv = self.coach.choose_ladder_move(board, tier=tier)
+                    reuse_root = MCTS.advance_root(reuse_root, mv)
                 board.push(mv)
                 ply += 1
 
             outcome = board.outcome(claim_draw=True)
             if outcome is None or outcome.winner is None:
-                # Slight credit if ahead in material, else draw
                 diff = material_balance(board, bot_color)
                 if diff > 2.0:
                     points += 0.7
@@ -684,9 +731,8 @@ class ChessBotTrainer:
 
         win_rate = round(points / n_games, 3)
         self.baseline_win_rate = win_rate
-        # Match Elo update against depth-1 material baseline
         expected_per_game = 1.0 / (
-            1.0 + 10.0 ** ((self.config.baseline_elo - self.elo_estimate) / 400.0)
+            1.0 + 10.0 ** ((opponent_elo - self.elo_estimate) / 400.0)
         )
         delta = 32.0 * (points - n_games * expected_per_game)
         self.elo_estimate = round(max(self.config.min_elo, self.elo_estimate + delta), 1)
@@ -696,8 +742,150 @@ class ChessBotTrainer:
         with self._lock:
             win_rate = self._evaluate_vs_baseline_unlocked()
             elo = self.elo_estimate
+            tier_label = self.eval_tier_label
         self.save_state(save_replay=False)
-        return {"baseline_win_rate": win_rate, "elo_estimate": elo}
+        return {"baseline_win_rate": win_rate, "elo_estimate": elo, "eval_tier": tier_label}
+
+    def learn_from_pgn(self, pgn_text: str, learn: bool = True) -> dict[str, Any]:
+        """Parse an imported PGN game, grade every move with the coach, and optionally train on it."""
+        game = chess.pgn.read_game(io.StringIO(pgn_text.strip()))
+        if game is None:
+            raise ValueError("Could not parse PGN text.")
+
+        board = game.board()
+        start_fen = board.fen()
+        moves = list(game.mainline_moves())
+        if not moves:
+            raise ValueError("PGN contains no moves.")
+
+        white_name = game.headers.get("White", "Imported White")
+        black_name = game.headers.get("Black", "Imported Black")
+        result_str = game.headers.get("Result", "*")
+
+        if result_str == "1-0":
+            white_z = 1.0
+        elif result_str == "0-1":
+            white_z = -1.0
+        elif result_str == "1/2-1/2":
+            white_z = 0.0
+        else:
+            white_z = 0.0
+            outcome = board.copy()
+            for mv in moves:
+                outcome.push(mv)
+            res_out = outcome.outcome(claim_draw=True)
+            if res_out is not None and res_out.winner is not None:
+                white_z = 1.0 if res_out.winner == chess.WHITE else -1.0
+                result_str = "1-0" if white_z > 0 else "0-1"
+            else:
+                result_str = "*"
+
+        review = self.coach.review_game(moves=moves, start_fen=start_fen, pgn_text=pgn_text.strip())
+
+        if not learn:
+            return {
+                "game_id": f"review_{uuid.uuid4().hex[:6]}",
+                "learned": False,
+                "review": review,
+                "status": self.get_status(),
+            }
+
+        planes_list: list[np.ndarray] = []
+        pis_list: list[np.ndarray | None] = []
+        turns_list: list[chess.Color] = []
+        b = chess.Board(start_fen)
+        for mv in moves:
+            planes_list.append(board_to_planes(b))
+            pi = np.zeros(NUM_ACTIONS, dtype=np.float32)
+            pi[move_to_action(mv, b.turn)] = 1.0
+            pis_list.append(pi)
+            turns_list.append(b.turn)
+            b.push(mv)
+
+        coach_samples, blunders_fixed = self._coach_review_game(
+            moves=moves,
+            planes_list=planes_list,
+            pis_list=pis_list,
+            white_z=white_z,
+        )
+
+        with self._lock:
+            for planes, pi, turn in zip(planes_list, pis_list, turns_list):
+                if pi is not None:
+                    z = white_z if turn == chess.WHITE else -white_z
+                    self.replay.add_dense(planes, pi, z)
+            for c_planes, c_pi, c_v in coach_samples:
+                self.replay.add_dense(c_planes, c_pi, c_v)
+
+        losses = self._run_gradient_steps(self.config.train_steps_per_human_game)
+
+        with self._lock:
+            self.generation += 1
+            self.total_games += 1
+            now_iso = datetime.now(timezone.utc).isoformat()
+            game_id = f"pgn_{self.total_games}_{uuid.uuid4().hex[:6]}"
+            entry = {
+                "generation": self.generation,
+                "total_games": self.total_games,
+                "source": "imported",
+                "policy_loss": losses["policy_loss"],
+                "value_loss": losses["value_loss"],
+                "total_loss": losses["total_loss"],
+                "game_result": result_str,
+                "termination": "imported_pgn",
+                "plies": len(moves),
+                "blunders_fixed": blunders_fixed,
+                "coach_backend": self.coach.backend_name,
+                "elo_estimate": round(self.elo_estimate, 1),
+                "baseline_win_rate": self.baseline_win_rate,
+                "timestamp": now_iso,
+            }
+            self.history.append(entry)
+            self.recent_games.append(
+                {
+                    "game_id": game_id,
+                    "source": "imported",
+                    "white": white_name,
+                    "black": black_name,
+                    "result": result_str,
+                    "termination": "imported_pgn",
+                    "plies": len(moves),
+                    "pgn": pgn_text.strip(),
+                    "timestamp": now_iso,
+                }
+            )
+            self._review_cache[game_id] = review
+            self.history = self.history[-500:]
+            self.recent_games = self.recent_games[-30:]
+
+        self.save_state(save_replay=True)
+        return {
+            "game_id": game_id,
+            "learned": True,
+            "record": entry,
+            "review": review,
+            "status": self.get_status(),
+        }
+
+    def review_saved_game(self, game_id: str) -> dict[str, Any]:
+        """Return or compute a move-by-move review for a saved game in `recent_games`."""
+        with self._lock:
+            target = next((g for g in self.recent_games if g["game_id"] == game_id), None)
+            cached = self._review_cache.get(game_id)
+        if target is None:
+            raise KeyError(game_id)
+        if cached is not None:
+            return {"game": target, "review": cached}
+
+        game = chess.pgn.read_game(io.StringIO(target["pgn"]))
+        if game is None:
+            raise ValueError("Stored PGN could not be parsed.")
+        start_fen = game.board().fen()
+        moves = list(game.mainline_moves())
+        review = self.coach.review_game(moves=moves, start_fen=start_fen, pgn_text=target["pgn"])
+        with self._lock:
+            self._review_cache[game_id] = review
+        return {"game": target, "review": review}
 
     def start_background_training(
         self,
@@ -786,6 +974,7 @@ class ChessBotTrainer:
             self.baseline_win_rate = None
             self.history = []
             self.recent_games = []
+            self._review_cache.clear()
             self.session_games_done = 0
             self.target_selfplay_games = None
             self.training_status_msg = f"Brain reset to Gen 0 (Elo {int(round(self.elo_estimate))})"
@@ -808,6 +997,7 @@ class ChessBotTrainer:
                 "total_train_steps": self.total_train_steps,
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,
+                "eval_tier": self.eval_tier_label,
                 "train_device": self.train_device,
                 "infer_device": self.infer_device,
                 "is_training": self.is_training,

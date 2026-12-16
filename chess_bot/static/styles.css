@@ -690,3 +690,129 @@ input[type="number"] {
   max-height: 360px;
   overflow-y: auto;
 }
+
+.hidden {
+  display: none !important;
+}
+
+.review-bar {
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.review-head-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.review-move-detail {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.review-nav {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.accuracy-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.acc-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.acc-box strong {
+  font-size: 1.25rem;
+}
+
+.grade-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.72rem;
+}
+
+.grade-pill {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.grade-best { background: rgba(74, 222, 128, 0.2); color: #4ade80; }
+.grade-good { background: rgba(134, 239, 172, 0.16); color: #86efac; }
+.grade-inaccuracy { background: rgba(250, 204, 21, 0.2); color: #facc15; }
+.grade-mistake { background: rgba(251, 146, 60, 0.22); color: #fb923c; }
+.grade-blunder { background: rgba(248, 113, 113, 0.24); color: #f87171; }
+
+.move-cell {
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.move-cell:hover {
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.move-cell.active {
+  background: rgba(74, 222, 128, 0.22);
+  outline: 1px solid var(--accent);
+}
+
+.import-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+textarea,
+input[type="text"] {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  font-family: inherit;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 14px 0;
+}

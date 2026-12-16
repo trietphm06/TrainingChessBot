@@ -127,25 +127,43 @@ class MCTS:
         assert best_child is not None
         return best_action, best_child
 
+    @staticmethod
+    def advance_root(root: MCTSNode | None, move: chess.Move) -> MCTSNode | None:
+        """Reuse an already-expanded child subtree after `move` is played."""
+        if root is None or not root.is_expanded:
+            return None
+        for action, mv in root.action_to_move.items():
+            if mv == move:
+                child = root.children.get(action)
+                if child is not None and child.is_expanded and child.children:
+                    return child
+                return None
+        return None
+
     def search(
         self,
         board: chess.Board,
         num_simulations: int = 48,
         temperature: float = 0.0,
         add_dirichlet: bool = False,
+        root_node: MCTSNode | None = None,
     ) -> dict[str, Any]:
-        """Run batched MCTS from `board` and return move, pi vector, value, and top candidates."""
+        """Run batched MCTS from `board` and return move, pi, value, candidates, and root_node."""
         self.model.eval()
-        root = MCTSNode()
         eval_cache: dict[Any, tuple[np.ndarray, float, dict[int, chess.Move]]] = {}
 
         root_term = self._terminal_value(board, check_claim_draw=True)
         if root_term is not None:
             raise ValueError("MCTS.search called on a terminal board with no legal moves.")
 
-        priors, root_value, action_map = self._evaluate_batch([board])[0]
-        eval_cache[board._transposition_key()] = (priors, root_value, action_map)
-        self._populate_node(root, priors, action_map)
+        if root_node is not None and root_node.is_expanded and root_node.children:
+            root = root_node
+            root_value = root.q_value
+        else:
+            root = MCTSNode()
+            priors, root_value, action_map = self._evaluate_batch([board])[0]
+            eval_cache[board._transposition_key()] = (priors, root_value, action_map)
+            self._populate_node(root, priors, action_map)
 
         if not root.children:
             raise ValueError("MCTS.search called on a terminal board with no legal moves.")
@@ -267,4 +285,5 @@ class MCTS:
             "value": refined_value,
             "raw_value": root_value,
             "candidates": candidates,
+            "root_node": root,
         }

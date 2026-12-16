@@ -19,7 +19,8 @@ from pydantic import BaseModel, Field
 
 from .config import BotConfig
 from .encoding import NUM_ACTIONS, board_to_planes, move_to_action
-from .trainer import ChessBotTrainer
+from .mcts import MCTS
+from .trainer import ChessBotTrainer, board_to_pgn
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -30,6 +31,7 @@ class GameSession:
     board: chess.Board
     human_color: chess.Color
     bot_sims: int
+    start_fen: str = chess.STARTING_FEN
     moves_uci: list[str] = field(default_factory=list)
     moves_san: list[str] = field(default_factory=list)
     records: list[dict[str, Any]] = field(default_factory=list)
@@ -40,11 +42,19 @@ class GameSession:
     learned: bool = False
     learning_summary: dict[str, Any] | None = None
     bot_generation: int = 0
+    mcts_root: Any | None = None
+    mcts_generation: int = -1
 
 
 class NewGameRequest(BaseModel):
     human_color: Literal["white", "black", "random"] = "white"
-    bot_sims: int = Field(default=64, ge=8, le=400)
+    bot_sims: int = Field(default=32, ge=8, le=400)
+    start_fen: str | None = None
+
+
+class ImportPgnRequest(BaseModel):
+    pgn: str = Field(..., min_length=2)
+    learn: bool = True
 
 
 class MoveRequest(BaseModel):
@@ -130,7 +140,13 @@ def _apply_bot_move(session: GameSession, trainer: ChessBotTrainer) -> None:
 
     t0 = time.perf_counter()
     bot_color = not session.human_color
-    res = trainer.select_move(session.board, num_simulations=session.bot_sims, temperature=0.05)
+    reuse = session.mcts_root if session.mcts_generation == trainer.generation else None
+    res = trainer.select_move(
+        session.board,
+        num_simulations=session.bot_sims,
+        temperature=0.05,
+        root_node=reuse,
+    )
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
     mv: chess.Move = res["move"]
@@ -140,6 +156,8 @@ def _apply_bot_move(session: GameSession, trainer: ChessBotTrainer) -> None:
     session.board.push(mv)
     session.moves_uci.append(mv.uci())
     session.moves_san.append(san)
+    session.mcts_root = MCTS.advance_root(res["root_node"], mv)
+    session.mcts_generation = trainer.generation
 
     bot_val = float(res["value"])
     white_eval = bot_val if bot_color == chess.WHITE else -bot_val
@@ -178,6 +196,7 @@ def _finalize_if_over(session: GameSession, trainer: ChessBotTrainer) -> None:
             winner=winner_color,
             human_color=session.human_color,
             termination=session.termination,
+            start_fen=session.start_fen,
         )
         session.learned = True
         session.learning_summary = summary
@@ -207,6 +226,18 @@ def api_history() -> dict[str, Any]:
 @app.post("/api/game/new")
 def api_new_game(req: NewGameRequest) -> dict[str, Any]:
     trainer = get_trainer()
+    if req.start_fen:
+        try:
+            board = chess.Board(req.start_fen.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid FEN string") from exc
+        if board.is_game_over(claim_draw=True):
+            raise HTTPException(status_code=400, detail="FEN position is already game over")
+        start_fen = board.fen()
+    else:
+        board = chess.Board()
+        start_fen = chess.STARTING_FEN
+
     if req.human_color == "random":
         human_color = random.choice([chess.WHITE, chess.BLACK])
     else:
@@ -214,12 +245,13 @@ def api_new_game(req: NewGameRequest) -> dict[str, Any]:
 
     session = GameSession(
         game_id=uuid.uuid4().hex[:12],
-        board=chess.Board(),
+        board=board,
         human_color=human_color,
         bot_sims=req.bot_sims,
+        start_fen=start_fen,
         bot_generation=trainer.generation,
     )
-    if human_color == chess.BLACK:
+    if board.turn != human_color:
         _apply_bot_move(session, trainer)
         _finalize_if_over(session, trainer)
 
@@ -268,6 +300,7 @@ def api_make_move(game_id: str, req: MoveRequest) -> dict[str, Any]:
         session.board.push(mv)
         session.moves_uci.append(mv.uci())
         session.moves_san.append(san)
+        session.mcts_root = MCTS.advance_root(session.mcts_root, mv)
 
         _finalize_if_over(session, trainer)
         if session.status == "playing":
@@ -299,7 +332,83 @@ def api_undo_move(game_id: str) -> dict[str, Any]:
             session.records.pop()
 
         session.last_bot_analysis = None
+        session.mcts_root = None
         return _serialize_session(session, trainer)
+
+
+@app.post("/api/game/{game_id}/hint")
+def api_game_hint(game_id: str) -> dict[str, Any]:
+    trainer = get_trainer()
+    with _games_lock:
+        session = _games.get(game_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="Game not found")
+        if session.status != "playing":
+            raise HTTPException(status_code=400, detail="Game already finished")
+        board_copy = session.board.copy(stack=False)
+
+    ev = trainer.coach.evaluate_position(board_copy, multipv=1)
+    best_mv: chess.Move = ev["best_move"]
+    white_eval = ev["value"] if board_copy.turn == chess.WHITE else -ev["value"]
+    return {
+        "best_uci": best_mv.uci(),
+        "best_san": board_copy.san(best_mv),
+        "best_from": chess.square_name(best_mv.from_square),
+        "best_to": chess.square_name(best_mv.to_square),
+        "white_eval": round(float(white_eval), 3),
+        "coach_backend": ev["coach"],
+    }
+
+
+@app.get("/api/game/{game_id}/review")
+def api_review_active_game(game_id: str) -> dict[str, Any]:
+    trainer = get_trainer()
+    with _games_lock:
+        session = _games.get(game_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="Game not found")
+        moves = [chess.Move.from_uci(u) for u in session.moves_uci]
+        start_fen = session.start_fen
+        w_name = "Human" if session.human_color == chess.WHITE else f"Bot Gen-{session.bot_generation}"
+        b_name = "Human" if session.human_color == chess.BLACK else f"Bot Gen-{session.bot_generation}"
+        res_str = (
+            "1-0" if session.winner == "white"
+            else ("0-1" if session.winner == "black" else ("1/2-1/2" if session.winner == "draw" else "*"))
+        )
+
+    pgn = board_to_pgn(moves, white_name=w_name, black_name=b_name, result=res_str, start_fen=start_fen)
+    review = trainer.coach.review_game(moves=moves, start_fen=start_fen, pgn_text=pgn)
+    return {
+        "game": {
+            "game_id": game_id,
+            "white": w_name,
+            "black": b_name,
+            "result": res_str,
+        },
+        "review": review,
+    }
+
+
+@app.get("/api/games/{game_id}/review")
+def api_review_saved_game(game_id: str) -> dict[str, Any]:
+    trainer = get_trainer()
+    try:
+        return trainer.review_saved_game(game_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Saved game not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/games/import-pgn")
+def api_import_pgn(req: ImportPgnRequest) -> dict[str, Any]:
+    trainer = get_trainer()
+    if trainer.is_training:
+        raise HTTPException(status_code=409, detail="Pause background training before importing a PGN")
+    try:
+        return trainer.learn_from_pgn(req.pgn, learn=req.learn)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/game/{game_id}/resign")
@@ -324,6 +433,7 @@ def api_resign_game(game_id: str) -> dict[str, Any]:
                 winner=bot_color,
                 human_color=session.human_color,
                 termination="resignation",
+                start_fen=session.start_fen,
             )
             session.learned = True
             session.learning_summary = summary

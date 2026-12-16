@@ -75,6 +75,24 @@
 
       <div id="game-banner" class="banner hidden" role="status" aria-live="polite"></div>
 
+      <div id="review-bar" class="review-bar hidden" role="region" aria-label="Game Replay Controls">
+        <div class="review-bar-head">
+          <strong id="review-title">Review Mode</strong>
+          <div class="review-head-actions">
+            <button id="btn-view-raw-pgn" class="btn btn-ghost" type="button">Raw PGN</button>
+            <button id="btn-exit-review" class="btn btn-secondary" type="button">Exit Review</button>
+          </div>
+        </div>
+        <div id="review-move-detail" class="review-move-detail">Start position</div>
+        <div class="review-nav">
+          <button id="btn-rev-first" class="btn btn-secondary" type="button" title="First move (Home)">|&lt;</button>
+          <button id="btn-rev-prev" class="btn btn-secondary" type="button" title="Previous move (Left)">&lt;</button>
+          <button id="btn-rev-play" class="btn btn-primary" type="button">Play</button>
+          <button id="btn-rev-next" class="btn btn-secondary" type="button" title="Next move (Right)">&gt;</button>
+          <button id="btn-rev-last" class="btn btn-secondary" type="button" title="Last move (End)">&gt;|</button>
+        </div>
+      </div>
+
       <div class="controls-card">
         <div class="control-row">
           <label class="field">
@@ -99,7 +117,10 @@
         <div class="button-row">
           <button id="btn-new-game" class="btn btn-primary" type="button">New Game</button>
           <button id="btn-undo" class="btn btn-secondary" type="button">Undo</button>
+          <button id="btn-hint" class="btn btn-secondary" type="button">Hint</button>
           <button id="btn-flip" class="btn btn-secondary" type="button">Flip Board</button>
+          <button id="btn-review-active" class="btn btn-secondary" type="button">Review Game</button>
+          <button id="btn-open-import" class="btn btn-ghost" type="button">Import PGN / FEN</button>
           <button id="btn-resign" class="btn btn-danger" type="button">Resign &amp; Learn</button>
         </div>
         <p class="hint-text">Tip: Right-click to highlight squares, right-drag to draw arrows (hold Shift/Alt/Ctrl for colors).</p>
@@ -108,6 +129,28 @@
 
     <!-- Right: Bot Brain + Training Lab + History -->
     <section class="intel-column">
+      <div id="review-card" class="card hidden">
+        <div class="card-header">
+          <h2>Game Review &amp; Move Grading</h2>
+          <span id="review-coach-badge" class="status-badge running">Coach</span>
+        </div>
+        <div class="accuracy-grid">
+          <div class="acc-box">
+            <span class="muted">White Accuracy</span>
+            <strong id="rev-white-acc">—</strong>
+            <div id="rev-white-counts" class="grade-counts"></div>
+          </div>
+          <div class="acc-box">
+            <span class="muted">Black Accuracy</span>
+            <strong id="rev-black-acc">—</strong>
+            <div id="rev-black-counts" class="grade-counts"></div>
+          </div>
+        </div>
+        <div class="chart-box" style="margin-top: 10px;">
+          <div class="chart-title">Advantage Over Game (Click to jump to move)</div>
+          <svg id="chart-review-eval" class="chart-svg" viewBox="0 0 360 110" aria-label="Game evaluation graph"></svg>
+        </div>
+      </div>
       <div class="card">
         <div class="card-header">
           <h2>Bot Brain (MCTS)</h2>
@@ -206,7 +249,7 @@
                 <th>Source</th>
                 <th>Result</th>
                 <th>Plies</th>
-                <th>PGN</th>
+                <th>Review</th>
               </tr>
             </thead>
             <tbody id="recent-games-body">
@@ -238,6 +281,33 @@
     <div class="button-row">
       <button id="btn-cancel-reset" class="btn btn-secondary" type="button">Cancel</button>
       <button id="btn-confirm-reset" class="btn btn-danger" type="button">Confirm Reset</button>
+    </div>
+  </dialog>
+
+  <!-- Native Import PGN / FEN Modal -->
+  <dialog id="import-dialog" class="modal modal-wide">
+    <div class="modal-head">
+      <h3>Import PGN or Play from FEN</h3>
+      <button id="btn-close-import" class="btn btn-ghost" type="button">Close</button>
+    </div>
+    <div class="import-section">
+      <label class="field">
+        <span>Paste PGN (from Chess.com, Lichess, or anywhere)</span>
+        <textarea id="input-import-pgn" rows="5" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
+      </label>
+      <label class="check-row">
+        <input id="chk-import-learn" type="checkbox" checked />
+        <span>Train bot from this game (with Coach blunder review)</span>
+      </label>
+      <button id="btn-submit-pgn" class="btn btn-primary" type="button">Import &amp; Review PGN</button>
+    </div>
+    <hr class="divider" />
+    <div class="import-section">
+      <label class="field">
+        <span>Or start a game from custom FEN</span>
+        <input id="input-import-fen" type="text" placeholder="rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1" />
+      </label>
+      <button id="btn-submit-fen" class="btn btn-secondary" type="button">Play from FEN</button>
     </div>
   </dialog>
 

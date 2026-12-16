@@ -10,7 +10,9 @@ An **AlphaZero-mini** chess bot built with **PyTorch**, **Monte Carlo Tree Searc
   - Trained weights, replay buffer, and metrics are persisted automatically under `data/` (`checkpoints/latest.pt`, `replay_buffer.npz`, `metrics.json`) so the bot remembers what it learned across restarts.
   - Includes a **Reset Brain** button with confirmation dialog in the Web UI (`POST /api/training/reset`) to wipe learned weights and return to `Gen 0` (`100` Elo).
   - Supports **Quick Batch Self-Play** (`+10`, `+25`, `+50`, `+100` games) or continuous background self-play with live progress tracking.
-- **Interactive Web Studio**: Click or drag-and-drop chessboard, right-click square highlights & right-drag arrows (including knight L-arrows), promotion picker, live evaluation bar, top MCTS candidate move breakdown, Loss / Elo progression charts, and PGN game history replay.
+- **Interactive Web Studio**: Click or drag-and-drop chessboard, right-click square highlights & right-drag arrows (including knight L-arrows), promotion picker, live evaluation bar, top MCTS candidate move breakdown, Loss / Elo progression charts, and a built-in **Game Review & Replay** mode (`Best`/`Good`/`Inaccuracy`/`Mistake`/`Blunder` grading, accuracy %, eval graph, and best-move arrows).
+- **PGN Import, Custom FEN & Play Hint**: Paste external PGNs to grade and train the bot on them, start games from any FEN position, and request a Coach **Hint** mid-game.
+- **Multi-Tier Elo Ladder & Subtree Reuse**: Automatically benchmarks against progressive opponent tiers (`~600`, `~1000`, `~1400` Elo) and reuses MCTS subtrees across consecutive moves for faster, deeper search.
 - **Fast Batched MCTS & Copy-Safe Terminal**: Uses batched leaf evaluation (`batch_size=8`) with virtual loss and transposition caching, plus a copy-safe launcher where `Ctrl+C` does not accidentally kill the server (`q` + Enter, `Ctrl+D`, or `Ctrl+X`/`Ctrl+Q` on Windows stops it cleanly).
 - **Apple Silicon & CPU Ready**: Automatically trains on `mps` (Apple Silicon GPU) or `cuda` when available, with low-latency CPU MCTS inference.
 

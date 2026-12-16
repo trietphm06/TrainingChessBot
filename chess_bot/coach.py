@@ -230,6 +230,19 @@ def _alphabeta(
     return best
 
 
+def classify_cp_loss(cp_loss: float, is_best: bool) -> str:
+    """Classify a move based on centipawn loss against the coach's best move."""
+    if is_best or cp_loss <= 10.0:
+        return "best"
+    if cp_loss < 40.0:
+        return "good"
+    if cp_loss < 120.0:
+        return "inaccuracy"
+    if cp_loss < 250.0:
+        return "mistake"
+    return "blunder"
+
+
 class TeacherCoach:
     """Zero-setup built-in tactical coach with optional automatic Stockfish UCI upgrade."""
 
@@ -442,3 +455,118 @@ class TeacherCoach:
 
         ev = self.evaluate_position(board, multipv=1)
         return ev["best_move"]
+
+    def choose_ladder_move(self, board: chess.Board, tier: int = 2) -> chess.Move:
+        """Choose a move for Elo-ladder evaluation (Tier 2 ~1000 Elo, Tier 3 ~1400 Elo)."""
+        if self.has_stockfish:
+            sf_skill = 0 if tier <= 2 else 3
+            return self.choose_sparring_move(board, skill_level=sf_skill)
+
+        legal = list(board.legal_moves)
+        if not legal:
+            raise ValueError("No legal moves available")
+
+        if tier <= 2:
+            # Tier 2 (~1000 Elo): 1-ply + quiescence with slight top-move variety
+            scored: list[tuple[chess.Move, int]] = []
+            for mv in legal:
+                board.push(mv)
+                cp = -_quiescence(board, -100000, 100000, depth=1)
+                board.pop()
+                scored.append((mv, cp))
+            scored.sort(key=lambda item: item[1], reverse=True)
+            return scored[0][0]
+
+        # Tier 3 (~1400 Elo): full iterative-deepening tactical search
+        ev = self.evaluate_position(board, multipv=1)
+        return ev["best_move"]
+
+    def review_game(
+        self,
+        moves: list[chess.Move],
+        start_fen: str = chess.STARTING_FEN,
+        pgn_text: str = "",
+    ) -> dict[str, Any]:
+        """Replay and grade every move in a game, returning frames, accuracies, and counts."""
+        board = chess.Board(start_fen)
+        frames: list[dict[str, Any]] = [
+            {
+                "ply": 0,
+                "san": None,
+                "uci": None,
+                "from_sq": None,
+                "to_sq": None,
+                "fen": board.fen(),
+                "turn": "white" if board.turn == chess.WHITE else "black",
+                "best_uci": None,
+                "best_san": None,
+                "cp_loss": 0.0,
+                "classification": None,
+                "white_eval": 0.0,
+            }
+        ]
+
+        acc_by_color: dict[chess.Color, list[float]] = {chess.WHITE: [], chess.BLACK: []}
+        counts: dict[str, dict[str, int]] = {
+            "white": {"best": 0, "good": 0, "inaccuracy": 0, "mistake": 0, "blunder": 0},
+            "black": {"best": 0, "good": 0, "inaccuracy": 0, "mistake": 0, "blunder": 0},
+        }
+
+        for idx, mv in enumerate(moves, start=1):
+            mover = board.turn
+            mover_key = "white" if mover == chess.WHITE else "black"
+            san = board.san(mv)
+            ev = self.evaluate_position(board, played_move=mv, multipv=1)
+
+            best_mv: chess.Move = ev["best_move"]
+            best_san = board.san(best_mv)
+            cp_loss = round(float(ev["cp_loss"]), 1)
+            label = classify_cp_loss(cp_loss, is_best=(mv == best_mv))
+
+            counts[mover_key][label] += 1
+            move_acc = 100.0 * math.exp(-0.0035 * cp_loss)
+            acc_by_color[mover].append(move_acc)
+
+            # Eval after move played from White's perspective
+            after_cp = ev["best_cp"] - cp_loss
+            mover_eval = math.tanh(after_cp / 400.0)
+            white_eval = mover_eval if mover == chess.WHITE else -mover_eval
+
+            board.push(mv)
+            if board.is_checkmate():
+                white_eval = 1.0 if mover == chess.WHITE else -1.0
+            elif board.is_stalemate() or board.is_insufficient_material():
+                white_eval = 0.0
+
+            frames.append(
+                {
+                    "ply": idx,
+                    "san": san,
+                    "uci": mv.uci(),
+                    "from_sq": chess.square_name(mv.from_square),
+                    "to_sq": chess.square_name(mv.to_square),
+                    "fen": board.fen(),
+                    "turn": mover_key,
+                    "best_uci": best_mv.uci(),
+                    "best_san": best_san,
+                    "best_from_sq": chess.square_name(best_mv.from_square),
+                    "best_to_sq": chess.square_name(best_mv.to_square),
+                    "cp_loss": cp_loss,
+                    "classification": label,
+                    "white_eval": round(float(white_eval), 3),
+                }
+            )
+
+        def _avg_acc(vals: list[float]) -> float:
+            return round(sum(vals) / len(vals), 1) if vals else 100.0
+
+        return {
+            "coach_backend": self.backend_name,
+            "start_fen": start_fen,
+            "pgn": pgn_text,
+            "frames": frames,
+            "white_accuracy": _avg_acc(acc_by_color[chess.WHITE]),
+            "black_accuracy": _avg_acc(acc_by_color[chess.BLACK]),
+            "counts": counts,
+            "total_plies": len(moves),
+        }

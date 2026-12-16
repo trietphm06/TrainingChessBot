@@ -82,6 +82,13 @@ def test_model_and_mcts_output():
     assert np.all(res["pi"][~mask] == 0.0)
     assert len(res["candidates"]) >= 1
 
+    # Verify MCTS subtree reuse works cleanly across moves
+    next_board = board.copy()
+    next_board.push(res["move"])
+    reused = MCTS.advance_root(res["root_node"], res["move"])
+    res2 = mcts.search(next_board, num_simulations=8, root_node=reused)
+    assert res2["move"] in next_board.legal_moves
+
 
 def test_teacher_coach_blunder_detection():
     coach = TeacherCoach(time_limit=0.02)
@@ -174,6 +181,20 @@ def test_web_api_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert len(after_move["moves_uci"]) == 2
     assert after_move["bot_analysis"] is not None
 
+    # Coach hint endpoint during active play
+    r_hint = client.post(f"/api/game/{gid}/hint")
+    assert r_hint.status_code == 200
+    hint_data = r_hint.json()
+    assert len(hint_data["best_uci"]) >= 4
+    assert len(hint_data["best_from"]) == 2
+
+    # Active game move-by-move review endpoint
+    r_active_rev = client.get(f"/api/game/{gid}/review")
+    assert r_active_rev.status_code == 200
+    rev_payload = r_active_rev.json()["review"]
+    assert len(rev_payload["frames"]) == 3
+    assert 0.0 <= rev_payload["white_accuracy"] <= 100.0
+
     # Resign triggers immediate continual learning
     r_resign = client.post(f"/api/game/{gid}/resign")
     assert r_resign.status_code == 200
@@ -183,10 +204,31 @@ def test_web_api_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert resigned["learning_summary"]["generation"] == 1
     assert resigned["bot_status"]["human_games"] == 1
 
+    # Import PGN & learn + review
+    pgn_sample = "1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0"
+    r_import = client.post("/api/games/import-pgn", json={"pgn": pgn_sample, "learn": True})
+    assert r_import.status_code == 200
+    imp = r_import.json()
+    assert imp["learned"] is True
+    assert imp["review"]["total_plies"] == 7
+    assert imp["status"]["generation"] == 2
+    imported_id = imp["game_id"]
+
+    # Review saved imported game by ID
+    r_saved_rev = client.get(f"/api/games/{imported_id}/review")
+    assert r_saved_rev.status_code == 200
+    assert len(r_saved_rev.json()["review"]["frames"]) == 8
+
+    # Custom FEN game creation
+    custom_fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+    r_fen = client.post("/api/game/new", json={"human_color": "black", "bot_sims": 8, "start_fen": custom_fen})
+    assert r_fen.status_code == 200
+    assert r_fen.json()["fen"] == custom_fen
+
     # Single self-play step via API
     r_step = client.post("/api/training/step", json={"sims_per_move": 8})
     assert r_step.status_code == 200
-    assert r_step.json()["status"]["generation"] == 2
+    assert r_step.json()["status"]["generation"] == 3
     assert r_step.json()["status"]["selfplay_games"] == 1
 
     # Reset brain via API clears memory & returns Elo to fixed 100 baseline
