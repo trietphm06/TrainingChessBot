@@ -1,0 +1,730 @@
+"use strict";
+
+const PIECE_SVGS = {
+  K: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#fff" stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z"/><path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0"/></g></svg>',
+  Q: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#fff" stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="14" cy="9" r="2.5"/><circle cx="22.5" cy="8" r="2.5"/><circle cx="31" cy="9" r="2.5"/><circle cx="39" cy="12" r="2.5"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-13.5V25L7 14l2 12z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/></g></svg>',
+  R: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#fff" stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M11 14h23"/></g></svg>',
+  B: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#fff" stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5"/></g></svg>',
+  N: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#fff" stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3"/><circle cx="15" cy="15.5" r="1" fill="#111"/></g></svg>',
+  P: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  k: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#1c2026" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke="#111"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z"/><path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0" stroke="#e5e7eb" stroke-width="1.1"/></g></svg>',
+  q: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#1c2026" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="14" cy="9" r="2.5"/><circle cx="22.5" cy="8" r="2.5"/><circle cx="31" cy="9" r="2.5"/><circle cx="39" cy="12" r="2.5"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-13.5V25L7 14l2 12z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" stroke="#e5e7eb" stroke-width="1.1"/></g></svg>',
+  r: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#1c2026" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M12 35.5h21M13 31.5h19M14 29.5h17M14 16.5h17M11 14h23" stroke="#e5e7eb" stroke-width="1"/></g></svg>',
+  b: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#1c2026" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#e5e7eb" stroke-width="1.2"/></g></svg>',
+  n: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><g fill="#1c2026" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3"/><circle cx="15" cy="15.5" r="1.2" fill="#e5e7eb" stroke="none"/></g></svg>',
+  p: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#1c2026" stroke="#111" stroke-width="1.5" stroke-linecap="round"/></svg>',
+};
+
+const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
+const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"];
+
+const state = {
+  game: null,
+  flipped: false,
+  selectedSquare: null,
+  dragFromSquare: null,
+  pendingPromo: null,
+  busy: false,
+  historyCache: null,
+};
+
+const el = {
+  board: document.getElementById("chessboard"),
+  evalWhite: document.getElementById("eval-bar-white"),
+  evalLabel: document.getElementById("eval-score-label"),
+  topName: document.getElementById("top-player-name"),
+  bottomName: document.getElementById("bottom-player-name"),
+  topDot: document.getElementById("top-turn-dot"),
+  bottomDot: document.getElementById("bottom-turn-dot"),
+  banner: document.getElementById("game-banner"),
+  selectColor: document.getElementById("select-color"),
+  selectSims: document.getElementById("select-sims"),
+  btnNew: document.getElementById("btn-new-game"),
+  btnUndo: document.getElementById("btn-undo"),
+  btnFlip: document.getElementById("btn-flip"),
+  btnResign: document.getElementById("btn-resign"),
+  candidates: document.getElementById("candidates-list"),
+  movesList: document.getElementById("moves-list"),
+  botMeta: document.getElementById("bot-think-meta"),
+  hdrGen: document.getElementById("hdr-gen"),
+  hdrElo: document.getElementById("hdr-elo"),
+  hdrGames: document.getElementById("hdr-games"),
+  hdrPos: document.getElementById("hdr-positions"),
+  hdrDevice: document.getElementById("hdr-device"),
+  trainBadge: document.getElementById("train-state-badge"),
+  trainMsg: document.getElementById("train-status-msg"),
+  inputTrainSims: document.getElementById("input-train-sims"),
+  inputTrainGames: document.getElementById("input-train-games"),
+  btnStepTrain: document.getElementById("btn-step-train"),
+  btnToggleTrain: document.getElementById("btn-toggle-train"),
+  btnEvalBaseline: document.getElementById("btn-eval-baseline"),
+  btnResetBrain: document.getElementById("btn-reset-brain"),
+  resetDialog: document.getElementById("reset-dialog"),
+  btnCancelReset: document.getElementById("btn-cancel-reset"),
+  btnConfirmReset: document.getElementById("btn-confirm-reset"),
+  chartLoss: document.getElementById("chart-loss"),
+  chartElo: document.getElementById("chart-elo"),
+  recentGamesBody: document.getElementById("recent-games-body"),
+  historyCount: document.getElementById("history-count"),
+  promoDialog: document.getElementById("promo-dialog"),
+  pgnDialog: document.getElementById("pgn-dialog"),
+  pgnTitle: document.getElementById("pgn-modal-title"),
+  pgnBody: document.getElementById("pgn-modal-body"),
+  btnClosePgn: document.getElementById("btn-close-pgn"),
+  themeToggle: document.getElementById("theme-toggle"),
+};
+
+function pieceDataUri(ch) {
+  return "data:image/svg+xml;utf8," + encodeURIComponent(PIECE_SVGS[ch]);
+}
+
+function parseFenBoard(fen) {
+  const placement = fen.split(" ")[0];
+  const rows = placement.split("/");
+  const map = {};
+  for (let r = 0; r < 8; r++) {
+    let f = 0;
+    for (const ch of rows[r]) {
+      if (/\d/.test(ch)) {
+        f += Number(ch);
+      } else {
+        const sq = FILES[f] + RANKS[r];
+        map[sq] = ch;
+        f += 1;
+      }
+    }
+  }
+  return map;
+}
+
+function isWhitePiece(ch) {
+  return ch === ch.toUpperCase();
+}
+
+function isHumanPiece(ch) {
+  if (!state.game || !ch) return false;
+  return state.game.human_color === "white" ? isWhitePiece(ch) : !isWhitePiece(ch);
+}
+
+function legalTargetsFrom(fromSq) {
+  if (!state.game) return [];
+  return state.game.legal_moves.filter((m) => m.from === fromSq);
+}
+
+async function apiJson(url, options = {}) {
+  const res = await fetch(url, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || "API error");
+  }
+  return res.json();
+}
+
+function renderStatus(status) {
+  if (!status) return;
+  el.hdrGen.textContent = `Gen ${status.generation}`;
+  el.hdrElo.textContent = Math.round(status.elo_estimate);
+  el.hdrGames.textContent = `${status.total_games} (${status.human_games} người)`;
+  el.hdrPos.textContent = `${status.total_positions} thế cờ`;
+  el.hdrDevice.textContent = status.train_device;
+
+  el.trainBadge.textContent = status.is_training ? "Đang tự học" : "Đang nghỉ";
+  el.trainBadge.className = `status-badge ${status.is_training ? "running" : "idle"}`;
+  el.btnToggleTrain.textContent = status.is_training ? "Tạm dừng Self-Play" : "Bắt đầu Self-Play";
+  el.btnStepTrain.disabled = status.is_training;
+  if (status.training_status) {
+    el.trainMsg.textContent = status.training_status;
+  }
+}
+
+function renderBoard() {
+  const g = state.game;
+  if (!g) return;
+
+  const pieceMap = parseFenBoard(g.fen);
+  const legalFromSelected = state.selectedSquare ? legalTargetsFrom(state.selectedSquare) : [];
+  const legalTargetSet = new Set(legalFromSelected.map((m) => m.to));
+
+  // Find king square in check
+  let checkedKingSq = null;
+  if (g.in_check) {
+    const kingChar = g.turn === "white" ? "K" : "k";
+    for (const [sq, ch] of Object.entries(pieceMap)) {
+      if (ch === kingChar) {
+        checkedKingSq = sq;
+        break;
+      }
+    }
+  }
+
+  const displayRanks = state.flipped ? [...RANKS].reverse() : RANKS;
+  const displayFiles = state.flipped ? [...FILES].reverse() : FILES;
+
+  const fragment = document.createDocumentFragment();
+  for (let rIdx = 0; rIdx < 8; rIdx++) {
+    for (let fIdx = 0; fIdx < 8; fIdx++) {
+      const rank = displayRanks[rIdx];
+      const file = displayFiles[fIdx];
+      const sq = file + rank;
+      const fileNum = FILES.indexOf(file);
+      const rankNum = Number(rank);
+      const isLight = (fileNum + rankNum) % 2 === 1;
+
+      const cell = document.createElement("div");
+      cell.className = `square ${isLight ? "light" : "dark"}`;
+      cell.dataset.square = sq;
+      cell.setAttribute("role", "gridcell");
+      cell.setAttribute("aria-label", sq);
+
+      if (g.last_move && (g.last_move.from === sq || g.last_move.to === sq)) {
+        cell.classList.add("last-move");
+      }
+      if (state.selectedSquare === sq) {
+        cell.classList.add("selected");
+      }
+      if (checkedKingSq === sq) {
+        cell.classList.add("in-check");
+      }
+      if (legalTargetSet.has(sq)) {
+        cell.classList.add(pieceMap[sq] ? "legal-capture" : "legal-empty");
+      }
+
+      if (fIdx === 0) {
+        const rLbl = document.createElement("span");
+        rLbl.className = "coord-rank";
+        rLbl.textContent = rank;
+        cell.appendChild(rLbl);
+      }
+      if (rIdx === 7) {
+        const fLbl = document.createElement("span");
+        fLbl.className = "coord-file";
+        fLbl.textContent = file;
+        cell.appendChild(fLbl);
+      }
+
+      const piece = pieceMap[sq];
+      if (piece) {
+        const img = document.createElement("img");
+        img.src = pieceDataUri(piece);
+        img.alt = piece;
+        img.className = "piece-img";
+        const canDrag = g.status === "playing" && !state.busy && g.turn === g.human_color && isHumanPiece(piece);
+        img.draggable = canDrag;
+        if (canDrag) {
+          img.addEventListener("dragstart", (ev) => {
+            state.dragFromSquare = sq;
+            state.selectedSquare = sq;
+            ev.dataTransfer.setData("text/plain", sq);
+          });
+        }
+        cell.appendChild(img);
+      }
+
+      cell.addEventListener("dragover", (ev) => ev.preventDefault());
+      cell.addEventListener("drop", (ev) => {
+        ev.preventDefault();
+        const fromSq = state.dragFromSquare || ev.dataTransfer.getData("text/plain");
+        state.dragFromSquare = null;
+        if (fromSq && fromSq !== sq) {
+          attemptMove(fromSq, sq);
+        }
+      });
+      cell.addEventListener("click", () => handleSquareClick(sq, piece));
+      fragment.appendChild(cell);
+    }
+  }
+
+  el.board.replaceChildren(fragment);
+
+  // Update player strips & turn indicator
+  const humanIsWhite = g.human_color === "white";
+  const topIsWhite = state.flipped ? true : false;
+  const topLabel = topIsWhite === humanIsWhite ? "Bạn" : `Bot (Gen ${g.bot_status.generation})`;
+  const botLabel = !topIsWhite === humanIsWhite ? "Bạn" : `Bot (Gen ${g.bot_status.generation})`;
+  el.topName.textContent = `${topLabel} (${topIsWhite ? "Trắng" : "Đen"})`;
+  el.bottomName.textContent = `${botLabel} (${!topIsWhite ? "Trắng" : "Đen"})`;
+
+  const topActive = g.status === "playing" && ((topIsWhite && g.turn === "white") || (!topIsWhite && g.turn === "black"));
+  const bottomActive = g.status === "playing" && !topActive;
+  el.topDot.classList.toggle("active", topActive);
+  el.bottomDot.classList.toggle("active", bottomActive);
+
+  renderMovesList(g.moves_san);
+  renderBotAnalysis(g.bot_analysis);
+  renderGameBanner(g);
+
+  el.btnUndo.disabled = g.status !== "playing" || g.moves_uci.length < 2 || state.busy;
+  el.btnResign.disabled = g.status !== "playing" || state.busy;
+}
+
+function renderMovesList(movesSan) {
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < movesSan.length; i += 2) {
+    const num = document.createElement("span");
+    num.className = "muted";
+    num.textContent = `${i / 2 + 1}.`;
+
+    const w = document.createElement("span");
+    w.textContent = movesSan[i] || "";
+
+    const b = document.createElement("span");
+    b.textContent = movesSan[i + 1] || "";
+
+    frag.append(num, w, b);
+  }
+  el.movesList.replaceChildren(frag);
+  el.movesList.scrollTop = el.movesList.scrollHeight;
+}
+
+function renderBotAnalysis(analysis) {
+  if (!analysis) {
+    el.botMeta.textContent = "Chờ nước đi...";
+    el.evalWhite.style.height = "50%";
+    el.evalLabel.textContent = "0.00";
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "Hãy đi một nước để xem phân tích MCTS.";
+    el.candidates.replaceChildren(p);
+    return;
+  }
+
+  el.botMeta.textContent = `Gen ${analysis.generation} • ${analysis.think_ms} ms • ${analysis.move_san}`;
+  const whiteEval = analysis.white_eval;
+  const pct = Math.max(4, Math.min(96, 50 + whiteEval * 46));
+  el.evalWhite.style.height = `${pct}%`;
+  el.evalLabel.textContent = (whiteEval >= 0 ? "+" : "") + whiteEval.toFixed(2);
+
+  const frag = document.createDocumentFragment();
+  for (const c of analysis.candidates || []) {
+    const item = document.createElement("div");
+    item.className = "cand-item";
+
+    const top = document.createElement("div");
+    top.className = "cand-top";
+
+    const mv = document.createElement("strong");
+    mv.textContent = `${c.san} (${c.visit_pct}%)`;
+
+    const meta = document.createElement("span");
+    meta.className = "muted";
+    meta.textContent = `Q=${c.q_value >= 0 ? "+" : ""}${c.q_value.toFixed(2)} • ${c.visits} sims`;
+
+    top.append(mv, meta);
+
+    const bar = document.createElement("div");
+    bar.className = "cand-bar";
+    const fill = document.createElement("div");
+    fill.className = "cand-fill";
+    fill.style.width = `${Math.min(100, c.visit_pct)}%`;
+    bar.appendChild(fill);
+
+    item.append(top, bar);
+    frag.appendChild(item);
+  }
+  el.candidates.replaceChildren(frag);
+}
+
+function renderGameBanner(g) {
+  if (g.status === "playing") {
+    el.banner.classList.add("hidden");
+    return;
+  }
+
+  el.banner.classList.remove("hidden");
+  let resultText = "Hòa";
+  if (g.winner === "white") resultText = "Quân Trắng thắng";
+  else if (g.winner === "black") resultText = "Quân Đen thắng";
+
+  let msg = `Ván đấu kết thúc (${g.termination}): ${resultText}.`;
+  if (g.learned && g.learning_summary) {
+    const s = g.learning_summary;
+    msg += ` Bot đã học ngay từ ván này → Gen ${s.generation} (Loss: ${s.total_loss.toFixed(3)}, +${s.samples_added} mẫu).`;
+  }
+  el.banner.textContent = msg;
+}
+
+function handleSquareClick(sq, piece) {
+  const g = state.game;
+  if (!g || g.status !== "playing" || state.busy || g.turn !== g.human_color) return;
+
+  if (state.selectedSquare) {
+    if (state.selectedSquare === sq) {
+      state.selectedSquare = null;
+      renderBoard();
+      return;
+    }
+    const matches = legalTargetsFrom(state.selectedSquare).filter((m) => m.to === sq);
+    if (matches.length > 0) {
+      attemptMove(state.selectedSquare, sq);
+      return;
+    }
+  }
+
+  if (piece && isHumanPiece(piece)) {
+    state.selectedSquare = sq;
+    renderBoard();
+  } else {
+    state.selectedSquare = null;
+    renderBoard();
+  }
+}
+
+async function attemptMove(fromSq, toSq) {
+  const matches = legalTargetsFrom(fromSq).filter((m) => m.to === toSq);
+  if (matches.length === 0) {
+    state.selectedSquare = null;
+    renderBoard();
+    return;
+  }
+
+  // Handle pawn promotion
+  if (matches.some((m) => m.promotion)) {
+    state.pendingPromo = { fromSq, toSq };
+    el.promoDialog.showModal();
+    return;
+  }
+
+  await submitMove(matches[0].uci);
+}
+
+async function submitMove(uci) {
+  if (!state.game || state.busy) return;
+  state.busy = true;
+  state.selectedSquare = null;
+  el.botMeta.textContent = "Bot đang suy nghĩ (MCTS)...";
+
+  try {
+    const updated = await apiJson(`/api/game/${state.game.game_id}/move`, {
+      method: "POST",
+      body: JSON.stringify({ uci }),
+    });
+    state.game = updated;
+    renderStatus(updated.bot_status);
+    renderBoard();
+    if (updated.learned) {
+      refreshHistory();
+    }
+  } catch (err) {
+    alert(`Lỗi nước đi: ${err.message}`);
+  } finally {
+    state.busy = false;
+    renderBoard();
+  }
+}
+
+async function startNewGame() {
+  state.busy = true;
+  state.selectedSquare = null;
+  try {
+    const color = el.selectColor.value;
+    const sims = Number(el.selectSims.value);
+    const data = await apiJson("/api/game/new", {
+      method: "POST",
+      body: JSON.stringify({ human_color: color, bot_sims: sims }),
+    });
+    state.game = data;
+    state.flipped = data.human_color === "black";
+    renderStatus(data.bot_status);
+    renderBoard();
+  } catch (err) {
+    alert(`Không thể tạo ván mới: ${err.message}`);
+  } finally {
+    state.busy = false;
+    renderBoard();
+  }
+}
+
+function drawLineChart(svgEl, seriesList, emptyText) {
+  const W = 360;
+  const H = 130;
+  const pad = { top: 14, right: 12, bottom: 22, left: 36 };
+  const ns = "http://www.w3.org/2000/svg";
+  const nodes = [];
+
+  const first = seriesList[0]?.values || [];
+  if (first.length === 0) {
+    const txt = document.createElementNS(ns, "text");
+    txt.setAttribute("x", String(W / 2));
+    txt.setAttribute("y", String(H / 2));
+    txt.setAttribute("text-anchor", "middle");
+    txt.setAttribute("fill", "#93a1b8");
+    txt.setAttribute("font-size", "12");
+    txt.textContent = emptyText;
+    svgEl.replaceChildren(txt);
+    return;
+  }
+
+  const allVals = seriesList.flatMap((s) => s.values);
+  let minV = Math.min(...allVals);
+  let maxV = Math.max(...allVals);
+  if (Math.abs(maxV - minV) < 1e-4) {
+    minV -= 1;
+    maxV += 1;
+  }
+
+  const innerW = W - pad.left - pad.right;
+  const innerH = H - pad.top - pad.bottom;
+
+  // Grid & min/max axis labels
+  for (const [val, yPos] of [
+    [maxV, pad.top + 4],
+    [minV, H - pad.bottom],
+  ]) {
+    const lbl = document.createElementNS(ns, "text");
+    lbl.setAttribute("x", "4");
+    lbl.setAttribute("y", String(yPos));
+    lbl.setAttribute("fill", "#93a1b8");
+    lbl.setAttribute("font-size", "10");
+    lbl.textContent = val >= 100 ? Math.round(val).toString() : val.toFixed(2);
+    nodes.push(lbl);
+  }
+
+  for (const s of seriesList) {
+    const pts = s.values.map((v, idx) => {
+      const x =
+        s.values.length === 1
+          ? pad.left + innerW / 2
+          : pad.left + (idx / (s.values.length - 1)) * innerW;
+      const y = pad.top + (1 - (v - minV) / (maxV - minV)) * innerH;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+
+    if (pts.length > 1) {
+      const poly = document.createElementNS(ns, "polyline");
+      poly.setAttribute("fill", "none");
+      poly.setAttribute("stroke", s.color);
+      poly.setAttribute("stroke-width", "2.2");
+      poly.setAttribute("points", pts.join(" "));
+      nodes.push(poly);
+    }
+
+    const lastPt = pts[pts.length - 1].split(",");
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("cx", lastPt[0]);
+    dot.setAttribute("cy", lastPt[1]);
+    dot.setAttribute("r", "3.5");
+    dot.setAttribute("fill", s.color);
+    nodes.push(dot);
+  }
+
+  svgEl.replaceChildren(...nodes);
+}
+
+function renderHistory(data) {
+  state.historyCache = data;
+  renderStatus(data.status);
+
+  const hist = (data.history || []).slice(-60);
+  drawLineChart(
+    el.chartLoss,
+    [
+      { color: "#4ade80", values: hist.map((h) => h.total_loss) },
+      { color: "#60a5fa", values: hist.map((h) => h.value_loss) },
+    ],
+    "Chưa có dữ liệu loss"
+  );
+  drawLineChart(
+    el.chartElo,
+    [{ color: "#fbbf24", values: hist.map((h) => h.elo_estimate) }],
+    "Chưa có dữ liệu Elo"
+  );
+
+  const games = data.recent_games || [];
+  el.historyCount.textContent = `${data.status.total_games} ván tổng cộng`;
+  if (games.length === 0) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 5;
+    td.className = "muted";
+    td.textContent = "Chưa có ván nào được học.";
+    tr.appendChild(td);
+    el.recentGamesBody.replaceChildren(tr);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const gm of games) {
+    const tr = document.createElement("tr");
+
+    const tdId = document.createElement("td");
+    tdId.textContent = gm.white + " vs " + gm.black;
+
+    const tdSrc = document.createElement("td");
+    tdSrc.textContent = gm.source === "human" ? "Với người" : "Tự đấu";
+
+    const tdRes = document.createElement("td");
+    tdRes.textContent = `${gm.result} (${gm.termination})`;
+
+    const tdPlies = document.createElement("td");
+    tdPlies.textContent = `${gm.plies}`;
+
+    const tdPgn = document.createElement("td");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-ghost";
+    btn.textContent = "Xem";
+    btn.addEventListener("click", () => {
+      el.pgnTitle.textContent = `${gm.white} vs ${gm.black} (${gm.result})`;
+      el.pgnBody.textContent = gm.pgn;
+      el.pgnDialog.showModal();
+    });
+    tdPgn.appendChild(btn);
+
+    tr.append(tdId, tdSrc, tdRes, tdPlies, tdPgn);
+    frag.appendChild(tr);
+  }
+  el.recentGamesBody.replaceChildren(frag);
+}
+
+async function refreshHistory() {
+  try {
+    const data = await apiJson("/api/history");
+    renderHistory(data);
+  } catch (err) {
+    console.warn("Refresh history error:", err);
+  }
+}
+
+function wireEvents() {
+  el.btnNew.addEventListener("click", startNewGame);
+
+  el.btnFlip.addEventListener("click", () => {
+    state.flipped = !state.flipped;
+    renderBoard();
+  });
+
+  el.btnUndo.addEventListener("click", async () => {
+    if (!state.game || state.busy) return;
+    state.busy = true;
+    try {
+      const updated = await apiJson(`/api/game/${state.game.game_id}/undo`, { method: "POST" });
+      state.game = updated;
+      state.selectedSquare = null;
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      state.busy = false;
+      renderBoard();
+    }
+  });
+
+  el.btnResign.addEventListener("click", async () => {
+    if (!state.game || state.busy) return;
+    state.busy = true;
+    try {
+      const updated = await apiJson(`/api/game/${state.game.game_id}/resign`, { method: "POST" });
+      state.game = updated;
+      renderStatus(updated.bot_status);
+      renderBoard();
+      refreshHistory();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      state.busy = false;
+    }
+  });
+
+  el.promoDialog.querySelectorAll(".promo-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const piece = btn.dataset.piece;
+      const pending = state.pendingPromo;
+      state.pendingPromo = null;
+      el.promoDialog.close();
+      if (pending) {
+        submitMove(`${pending.fromSq}${pending.toSq}${piece}`);
+      }
+    });
+  });
+
+  el.btnClosePgn.addEventListener("click", () => el.pgnDialog.close());
+
+  el.btnStepTrain.addEventListener("click", async () => {
+    el.btnStepTrain.disabled = true;
+    el.trainMsg.textContent = "Đang chạy 1 ván self-play & cập nhật mạng neural...";
+    try {
+      const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 32));
+      await apiJson("/api/training/step", {
+        method: "POST",
+        body: JSON.stringify({ sims_per_move: sims }),
+      });
+      await refreshHistory();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      el.btnStepTrain.disabled = false;
+    }
+  });
+
+  el.btnToggleTrain.addEventListener("click", async () => {
+    const running = state.historyCache?.status?.is_training;
+    try {
+      if (running) {
+        const res = await apiJson("/api/training/stop", { method: "POST" });
+        renderStatus(res.status);
+      } else {
+        const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 32));
+        const rawGames = el.inputTrainGames.value.trim();
+        const numGames = rawGames ? Math.max(1, Number(rawGames)) : null;
+        const res = await apiJson("/api/training/start", {
+          method: "POST",
+          body: JSON.stringify({ num_games: numGames, sims_per_move: sims }),
+        });
+        renderStatus(res.status);
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  el.btnEvalBaseline.addEventListener("click", async () => {
+    el.btnEvalBaseline.disabled = true;
+    el.trainMsg.textContent = "Đang cho Bot đấu 4 ván kiểm tra với Baseline...";
+    try {
+      await apiJson("/api/training/evaluate", { method: "POST" });
+      await refreshHistory();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      el.btnEvalBaseline.disabled = false;
+    }
+  });
+
+  el.btnResetBrain.addEventListener("click", () => {
+    el.resetDialog.showModal();
+  });
+
+  el.btnCancelReset.addEventListener("click", () => {
+    el.resetDialog.close();
+  });
+
+  el.btnConfirmReset.addEventListener("click", async () => {
+    el.btnConfirmReset.disabled = true;
+    try {
+      await apiJson("/api/training/reset", { method: "POST" });
+      el.resetDialog.close();
+      await refreshHistory();
+      await startNewGame();
+    } catch (err) {
+      alert(`Không thể reset: ${err.message}`);
+    } finally {
+      el.btnConfirmReset.disabled = false;
+    }
+  });
+
+  el.themeToggle.addEventListener("click", () => {
+    const html = document.documentElement;
+    html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+  });
+}
+
+async function init() {
+  wireEvents();
+  await refreshHistory();
+  await startNewGame();
+  setInterval(refreshHistory, 2500);
+}
+
+init();
