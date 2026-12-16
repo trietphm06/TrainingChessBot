@@ -57,7 +57,9 @@ const el = {
   hdrPos: document.getElementById("hdr-positions"),
   hdrDevice: document.getElementById("hdr-device"),
   trainBadge: document.getElementById("train-state-badge"),
+  coachBadge: document.getElementById("coach-badge"),
   trainMsg: document.getElementById("train-status-msg"),
+  selectTrainMode: document.getElementById("select-train-mode"),
   inputInitialElo: document.getElementById("input-initial-elo"),
   btnSetElo: document.getElementById("btn-set-elo"),
   inputTrainSims: document.getElementById("input-train-sims"),
@@ -146,6 +148,13 @@ function renderStatus(status) {
 
   el.trainBadge.textContent = status.is_training ? "Training" : "Idle";
   el.trainBadge.className = `status-badge ${status.is_training ? "running" : "idle"}`;
+  if (el.coachBadge && status.coach_backend) {
+    el.coachBadge.textContent = `Coach: ${status.coach_backend}`;
+    el.coachBadge.className = `status-badge ${status.has_stockfish ? "running" : "idle"}`;
+  }
+  if (document.activeElement !== el.selectTrainMode && status.training_mode) {
+    el.selectTrainMode.value = status.training_mode;
+  }
   el.btnToggleTrain.textContent = status.is_training ? "Pause Self-Play" : "Start Self-Play";
   el.btnStepTrain.disabled = status.is_training;
   el.btnSetElo.disabled = status.is_training;
@@ -528,7 +537,8 @@ function renderGameBanner(g) {
   let msg = `Game over (${g.termination}): ${resultText}.`;
   if (g.learned && g.learning_summary) {
     const s = g.learning_summary;
-    msg += ` Bot learned from this game → Gen ${s.generation} (Loss: ${s.total_loss.toFixed(3)}, +${s.samples_added} samples).`;
+    const fixNote = s.blunders_fixed ? `, ${s.blunders_fixed} blunders corrected by ${s.coach_backend}` : "";
+    msg += ` Bot learned from this game → Gen ${s.generation} (Loss: ${s.total_loss.toFixed(3)}, +${s.samples_added} samples${fixNote}).`;
   }
   el.banner.textContent = msg;
 }
@@ -741,7 +751,10 @@ function renderHistory(data) {
     tdId.textContent = gm.white + " vs " + gm.black;
 
     const tdSrc = document.createElement("td");
-    tdSrc.textContent = gm.source === "human" ? "Human" : "Self-Play";
+    if (gm.source === "human") tdSrc.textContent = "Human";
+    else if (gm.source === "sparring") tdSrc.textContent = "Sparring";
+    else if (gm.source === "coach") tdSrc.textContent = "Coached";
+    else tdSrc.textContent = "Self-Play";
 
     const tdRes = document.createElement("td");
     tdRes.textContent = `${gm.result} (${gm.termination})`;
@@ -906,13 +919,14 @@ function wireEvents() {
 
   el.btnStepTrain.addEventListener("click", async () => {
     el.btnStepTrain.disabled = true;
-    el.trainMsg.textContent = "Running 1 self-play game & updating neural network...";
+    el.trainMsg.textContent = "Running 1 training game & updating neural network...";
     try {
       const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 16));
       const initialElo = Math.max(50, Math.min(3000, Number(el.inputInitialElo.value) || 100));
+      const mode = el.selectTrainMode.value;
       await apiJson("/api/training/step", {
         method: "POST",
-        body: JSON.stringify({ sims_per_move: sims, initial_elo: initialElo }),
+        body: JSON.stringify({ sims_per_move: sims, initial_elo: initialElo, mode }),
       });
       await refreshHistory();
     } catch (err) {
@@ -927,11 +941,12 @@ function wireEvents() {
       const numGames = Number(btn.dataset.games);
       const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 16));
       const initialElo = Math.max(50, Math.min(3000, Number(el.inputInitialElo.value) || 100));
+      const mode = el.selectTrainMode.value;
       el.inputTrainGames.value = String(numGames);
       try {
         const res = await apiJson("/api/training/start", {
           method: "POST",
-          body: JSON.stringify({ num_games: numGames, sims_per_move: sims, initial_elo: initialElo }),
+          body: JSON.stringify({ num_games: numGames, sims_per_move: sims, initial_elo: initialElo, mode }),
         });
         renderStatus(res.status);
       } catch (err) {
@@ -949,11 +964,12 @@ function wireEvents() {
       } else {
         const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 16));
         const initialElo = Math.max(50, Math.min(3000, Number(el.inputInitialElo.value) || 100));
+        const mode = el.selectTrainMode.value;
         const rawGames = el.inputTrainGames.value.trim();
         const numGames = rawGames ? Math.max(1, Number(rawGames)) : null;
         const res = await apiJson("/api/training/start", {
           method: "POST",
-          body: JSON.stringify({ num_games: numGames, sims_per_move: sims, initial_elo: initialElo }),
+          body: JSON.stringify({ num_games: numGames, sims_per_move: sims, initial_elo: initialElo, mode }),
         });
         renderStatus(res.status);
       }

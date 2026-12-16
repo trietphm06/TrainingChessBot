@@ -55,6 +55,13 @@ class BotConfig:
     baseline_elo: float = 600.0
     human_elo_anchor: float = 800.0
 
+    # Stockfish / Tactical Coach Distillation
+    training_mode: str = "coach"  # "coach" | "sparring" | "selfplay"
+    stockfish_path: str | None = None
+    coach_time_limit: float = 0.015
+    coach_max_positions_per_game: int = 24
+    sparring_skill_level: int = 1
+
     # Device
     device: str = ""
 

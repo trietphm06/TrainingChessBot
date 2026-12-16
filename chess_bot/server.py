@@ -55,11 +55,15 @@ class StartTrainingRequest(BaseModel):
     num_games: int | None = Field(default=None, ge=1, le=10000)
     sims_per_move: int = Field(default=24, ge=8, le=200)
     initial_elo: float | None = Field(default=None, ge=50.0, le=3000.0)
+    mode: Literal["coach", "sparring", "selfplay"] | None = None
+    sparring_skill: int | None = Field(default=None, ge=0, le=10)
 
 
 class StepTrainingRequest(BaseModel):
     sims_per_move: int = Field(default=16, ge=8, le=200)
     initial_elo: float | None = Field(default=None, ge=50.0, le=3000.0)
+    mode: Literal["coach", "sparring", "selfplay"] | None = None
+    sparring_skill: int | None = Field(default=None, ge=0, le=10)
 
 
 class SetEloRequest(BaseModel):
@@ -345,6 +349,8 @@ def api_training_start(req: StartTrainingRequest) -> dict[str, Any]:
     started = trainer.start_background_training(
         num_games=req.num_games,
         sims_per_move=req.sims_per_move,
+        mode=req.mode,
+        sparring_skill=req.sparring_skill,
     )
     return {"started": started, "status": trainer.get_status()}
 
@@ -363,7 +369,15 @@ def api_training_step(req: StepTrainingRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="Background training is currently running")
     if req.initial_elo is not None and trainer.total_games == 0:
         trainer.set_initial_elo(req.initial_elo)
-    rec = trainer.play_selfplay_game(num_simulations=req.sims_per_move)
+    if req.mode is not None:
+        trainer.config.training_mode = req.mode
+    if req.sparring_skill is not None:
+        trainer.config.sparring_skill_level = req.sparring_skill
+    rec = trainer.play_selfplay_game(
+        num_simulations=req.sims_per_move,
+        mode=req.mode,
+        sparring_skill=req.sparring_skill,
+    )
     return {"record": rec, "status": trainer.get_status()}
 
 

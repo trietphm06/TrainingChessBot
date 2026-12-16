@@ -131,7 +131,10 @@
       <div class="card">
         <div class="card-header">
           <h2>Self-Learning Training Lab</h2>
-          <span id="train-state-badge" class="status-badge idle">Idle</span>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span id="coach-badge" class="status-badge idle">Coach: Detecting...</span>
+            <span id="train-state-badge" class="status-badge idle">Idle</span>
+          </div>
         </div>
         <p id="train-status-msg" class="muted small-text">
           The bot automatically learns after every game against you, or you can run self-play batches to train it faster.
@@ -156,6 +159,14 @@
         </div>
 
         <div class="train-controls">
+          <label class="field compact">
+            <span>Training Mode</span>
+            <select id="select-train-mode">
+              <option value="coach" selected>Coach-Guided (Recommended)</option>
+              <option value="sparring">Sparring vs Coach</option>
+              <option value="selfplay">Pure Self-Play</option>
+            </select>
+          </label>
           <label class="field compact">
             <span>Start Elo</span>
             <input id="input-initial-elo" type="number" min="50" max="3000" step="50" value="100" />

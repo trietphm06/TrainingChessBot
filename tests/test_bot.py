@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 import torch
 
+from chess_bot.coach import TeacherCoach
 from chess_bot.config import BotConfig
 from chess_bot.encoding import (
     NUM_ACTIONS,
@@ -82,6 +83,21 @@ def test_model_and_mcts_output():
     assert len(res["candidates"]) >= 1
 
 
+def test_teacher_coach_blunder_detection():
+    coach = TeacherCoach(time_limit=0.02)
+    try:
+        # White Queen on d1 can capture undefended Black Queen on d5, while a3 is a blunder/miss
+        board = chess.Board("4k3/8/8/3q4/8/8/4P3/3QK3 w - - 0 1")
+        ev = coach.evaluate_position(board, played_move=chess.Move.from_uci("e2e3"), multipv=2)
+        assert ev["best_move"] == chess.Move.from_uci("d1d5")
+        assert ev["value"] > 0.5
+        assert np.isclose(ev["pi"].sum(), 1.0, atol=1e-4)
+        assert ev["is_blunder"] is True
+        assert ev["cp_loss"] >= 120.0
+    finally:
+        coach.close()
+
+
 def test_trainer_selfplay_and_persistence(tmp_path: Path):
     cfg = BotConfig(
         data_dir=tmp_path / "data",
@@ -96,6 +112,7 @@ def test_trainer_selfplay_and_persistence(tmp_path: Path):
         train_steps_per_selfplay_game=2,
         batch_size=8,
         eval_interval_games=999,
+        coach_max_positions_per_game=4,
         device="cpu",
     )
     trainer = ChessBotTrainer(cfg)
@@ -131,6 +148,7 @@ def test_web_api_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         train_steps_per_human_game=2,
         batch_size=8,
         eval_interval_games=999,
+        coach_max_positions_per_game=4,
         device="cpu",
     )
     test_trainer = ChessBotTrainer(cfg)

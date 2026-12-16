@@ -21,6 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from .baseline import choose_baseline_move, material_balance
+from .coach import TeacherCoach
 from .config import BotConfig
 from .encoding import NUM_ACTIONS, board_to_planes, move_to_action
 from .mcts import MCTS
@@ -175,6 +176,10 @@ class ChessBotTrainer:
             weight_decay=self.config.weight_decay,
         )
         self.replay = ReplayBuffer(capacity=self.config.replay_capacity)
+        self.coach = TeacherCoach(
+            stockfish_path=self.config.stockfish_path,
+            time_limit=self.config.coach_time_limit,
+        )
 
         self.generation: int = 0
         self.total_games: int = 0
@@ -330,26 +335,101 @@ class ChessBotTrainer:
             "total_loss": round(sum(t_losses) / len(t_losses), 4),
         }
 
-    def play_selfplay_game(self, num_simulations: int | None = None) -> dict[str, Any]:
-        """Play one complete self-play game and train on the resulting experiences."""
+    def _coach_review_game(
+        self,
+        moves: list[chess.Move],
+        planes_list: list[np.ndarray],
+        pis_list: list[np.ndarray | None],
+        white_z: float,
+        focus_color: chess.Color | None = None,
+    ) -> tuple[list[tuple[np.ndarray, np.ndarray, float]], int]:
+        """Use Stockfish/tactical coach to grade moves and generate corrected policy/value targets."""
+        n = len(moves)
+        if n == 0:
+            return [], 0
+
+        candidate_indices = list(range(n))
+        b = chess.Board()
+        turns: list[chess.Color] = []
+        for mv in moves:
+            turns.append(b.turn)
+            b.push(mv)
+
+        if focus_color is not None:
+            focused = [i for i in candidate_indices if turns[i] == focus_color]
+            if focused:
+                candidate_indices = focused
+
+        max_pos = self.config.coach_max_positions_per_game
+        if len(candidate_indices) > max_pos:
+            step_idxs = np.linspace(0, len(candidate_indices) - 1, max_pos, dtype=int)
+            selected = {candidate_indices[int(k)] for k in step_idxs}
+        else:
+            selected = set(candidate_indices)
+
+        reviewed: list[tuple[np.ndarray, np.ndarray, float]] = []
+        blunders_fixed = 0
+        b = chess.Board()
+        for i, mv in enumerate(moves):
+            if i in selected:
+                ev = self.coach.evaluate_position(b, played_move=mv, multipv=3)
+                z_outcome = white_z if b.turn == chess.WHITE else -white_z
+                blended_v = 0.75 * ev["value"] + 0.25 * z_outcome
+                pi_mcts = pis_list[i]
+                if pi_mcts is not None:
+                    blended_pi = 0.85 * ev["pi"] + 0.15 * pi_mcts
+                else:
+                    blended_pi = ev["pi"]
+
+                reviewed.append((planes_list[i], blended_pi, blended_v))
+                if ev["is_blunder"]:
+                    blunders_fixed += 1
+                    reviewed.append((planes_list[i], ev["pi"], ev["value"]))
+            b.push(mv)
+
+        return reviewed, blunders_fixed
+
+    def play_selfplay_game(
+        self,
+        num_simulations: int | None = None,
+        mode: str | None = None,
+        sparring_skill: int | None = None,
+    ) -> dict[str, Any]:
+        """Play one training game (coach, sparring vs Stockfish, or pure self-play) and train."""
         sims = num_simulations or self.config.mcts_sims_selfplay
+        active_mode = mode or self.config.training_mode
+        skill = self.config.sparring_skill_level if sparring_skill is None else sparring_skill
         mcts = self.make_mcts()
         board = chess.Board()
-        trajectory: list[tuple[np.ndarray, np.ndarray, chess.Color]] = []
+
+        bot_sparring_color = chess.WHITE if (self.total_games % 2 == 0) else chess.BLACK
+        planes_list: list[np.ndarray] = []
+        pis_list: list[np.ndarray | None] = []
+        turns_list: list[chess.Color] = []
         moves: list[chess.Move] = []
 
         ply = 0
         while not board.is_game_over(claim_draw=True) and ply < self.config.max_game_plies:
-            temp = 1.0 if ply < self.config.temp_threshold_plies else 0.05
-            res = mcts.search(
-                board,
-                num_simulations=sims,
-                temperature=temp,
-                add_dirichlet=True,
-            )
             planes = board_to_planes(board)
-            trajectory.append((planes, res["pi"], board.turn))
-            mv = res["move"]
+            turns_list.append(board.turn)
+            planes_list.append(planes)
+
+            if active_mode == "sparring" and board.turn != bot_sparring_color:
+                mv = self.coach.choose_sparring_move(board, skill_level=skill)
+                pi = np.zeros(NUM_ACTIONS, dtype=np.float32)
+                pi[move_to_action(mv, board.turn)] = 1.0
+                pis_list.append(pi)
+            else:
+                temp = 1.0 if ply < self.config.temp_threshold_plies else 0.05
+                res = mcts.search(
+                    board,
+                    num_simulations=sims,
+                    temperature=temp,
+                    add_dirichlet=True,
+                )
+                pis_list.append(res["pi"])
+                mv = res["move"]
+
             moves.append(mv)
             board.push(mv)
             ply += 1
@@ -367,33 +447,54 @@ class ChessBotTrainer:
                 result_str = "0-1"
             termination = outcome.termination.name.lower()
         else:
-            # Soft adjudication if ply cap reached so early networks learn material advantage
             diff = material_balance(board, chess.WHITE)
             white_z = float(np.tanh(diff / 8.0) * 0.6)
             result_str = "1/2-1/2"
             termination = "ply_cap_adjudicated"
 
-        with self._lock:
-            for planes, pi, turn in trajectory:
-                z = white_z if turn == chess.WHITE else -white_z
-                self.replay.add_dense(planes, pi, z)
+        blunders_fixed = 0
+        coach_samples: list[tuple[np.ndarray, np.ndarray, float]] = []
+        if active_mode in ("coach", "sparring"):
+            focus = bot_sparring_color if active_mode == "sparring" else None
+            coach_samples, blunders_fixed = self._coach_review_game(
+                moves=moves,
+                planes_list=planes_list,
+                pis_list=pis_list,
+                white_z=white_z,
+                focus_color=focus,
+            )
 
-        losses = self._run_gradient_steps(self.config.train_steps_per_selfplay_game)
+        with self._lock:
+            for planes, pi, turn in zip(planes_list, pis_list, turns_list):
+                if pi is not None:
+                    z = white_z if turn == chess.WHITE else -white_z
+                    self.replay.add_dense(planes, pi, z)
+            for c_planes, c_pi, c_v in coach_samples:
+                self.replay.add_dense(c_planes, c_pi, c_v)
+
+        steps = self.config.train_steps_per_selfplay_game + (4 if coach_samples else 0)
+        losses = self._run_gradient_steps(steps)
 
         with self._lock:
             self.generation += 1
             self.total_games += 1
             self.selfplay_games += 1
 
-            # Periodic benchmark against depth-1 baseline to track real chess skill
             if self.total_games % self.config.eval_interval_games == 0:
                 self._evaluate_vs_baseline_unlocked()
 
             game_id = f"sp_{self.total_games}_{uuid.uuid4().hex[:6]}"
+            if active_mode == "sparring":
+                w_name = f"Bot Gen-{self.generation - 1}" if bot_sparring_color == chess.WHITE else f"Coach (Lv{skill})"
+                b_name = f"Bot Gen-{self.generation - 1}" if bot_sparring_color == chess.BLACK else f"Coach (Lv{skill})"
+            else:
+                w_name = f"Bot Gen-{self.generation - 1}"
+                b_name = f"Bot Gen-{self.generation - 1}"
+
             pgn = board_to_pgn(
                 moves,
-                white_name=f"Bot Gen-{self.generation - 1}",
-                black_name=f"Bot Gen-{self.generation - 1}",
+                white_name=w_name,
+                black_name=b_name,
                 result=result_str,
             )
             now_iso = datetime.now(timezone.utc).isoformat()
@@ -401,13 +502,15 @@ class ChessBotTrainer:
             record = {
                 "generation": self.generation,
                 "total_games": self.total_games,
-                "source": "selfplay",
+                "source": active_mode,
                 "policy_loss": losses["policy_loss"],
                 "value_loss": losses["value_loss"],
                 "total_loss": losses["total_loss"],
                 "game_result": result_str,
                 "termination": termination,
                 "plies": ply,
+                "blunders_fixed": blunders_fixed,
+                "coach_backend": self.coach.backend_name if active_mode != "selfplay" else None,
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,
                 "timestamp": now_iso,
@@ -416,9 +519,9 @@ class ChessBotTrainer:
             self.recent_games.append(
                 {
                     "game_id": game_id,
-                    "source": "selfplay",
-                    "white": f"Bot Gen-{self.generation - 1}",
-                    "black": f"Bot Gen-{self.generation - 1}",
+                    "source": active_mode,
+                    "white": w_name,
+                    "black": b_name,
                     "result": result_str,
                     "termination": termination,
                     "plies": ply,
@@ -457,11 +560,25 @@ class ChessBotTrainer:
             white_z = -1.0
             result_str = "0-1"
 
+        coach_samples: list[tuple[np.ndarray, np.ndarray, float]] = []
+        blunders_fixed = 0
+        if self.config.training_mode != "selfplay":
+            bot_color = not human_color
+            coach_samples, blunders_fixed = self._coach_review_game(
+                moves=moves,
+                planes_list=[rec["planes"] for rec in records],
+                pis_list=[rec["pi"] for rec in records],
+                white_z=white_z,
+                focus_color=bot_color,
+            )
+
         with self._lock:
             for _ in range(self.config.human_sample_repeat):
                 for rec in records:
                     z = white_z if rec["turn"] == chess.WHITE else -white_z
                     self.replay.add_dense(rec["planes"], rec["pi"], z)
+            for c_planes, c_pi, c_v in coach_samples:
+                self.replay.add_dense(c_planes, c_pi, c_v)
 
         losses = self._run_gradient_steps(self.config.train_steps_per_human_game)
 
@@ -504,7 +621,9 @@ class ChessBotTrainer:
                 "plies": len(moves),
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,
-                "samples_added": len(records) * self.config.human_sample_repeat,
+                "samples_added": len(records) * self.config.human_sample_repeat + len(coach_samples),
+                "blunders_fixed": blunders_fixed,
+                "coach_backend": self.coach.backend_name if coach_samples else None,
                 "timestamp": now_iso,
             }
             self.history.append(entry)
@@ -585,14 +704,20 @@ class ChessBotTrainer:
         self,
         num_games: int | None = None,
         sims_per_move: int | None = None,
+        mode: str | None = None,
+        sparring_skill: int | None = None,
     ) -> bool:
         if self.is_training:
             return False
+        if mode is not None:
+            self.config.training_mode = mode
+        if sparring_skill is not None:
+            self.config.sparring_skill_level = sparring_skill
         self._bg_stop.clear()
         self.target_selfplay_games = num_games
         self.session_games_done = 0
         self.is_training = True
-        self.training_status_msg = "Starting self-play loop..."
+        self.training_status_msg = f"Starting {self.config.training_mode} training loop..."
 
         def _worker() -> None:
             try:
@@ -600,13 +725,23 @@ class ChessBotTrainer:
                     if self.target_selfplay_games is not None and self.session_games_done >= self.target_selfplay_games:
                         break
                     self.training_status_msg = (
-                        f"Playing self-play game #{self.total_games + 1} (Gen {self.generation})..."
+                        f"Training game #{self.total_games + 1} (Gen {self.generation}, mode={self.config.training_mode})..."
                     )
-                    self.play_selfplay_game(num_simulations=sims_per_move)
+                    self.play_selfplay_game(
+                        num_simulations=sims_per_move,
+                        mode=self.config.training_mode,
+                        sparring_skill=self.config.sparring_skill_level,
+                    )
                     self.session_games_done += 1
+                    last = self.history[-1]
+                    fix_note = (
+                        f", {last['blunders_fixed']} blunders fixed"
+                        if last.get("blunders_fixed")
+                        else ""
+                    )
                     self.training_status_msg = (
                         f"Learned game #{self.total_games} (Gen {self.generation}, "
-                        f"Loss {self.history[-1]['total_loss']:.3f})"
+                        f"Loss {last['total_loss']:.3f}{fix_note})"
                     )
                     time.sleep(0.05)
             except Exception as exc:
@@ -616,7 +751,7 @@ class ChessBotTrainer:
                 if self._bg_stop.is_set():
                     self.training_status_msg = "Paused by user"
                 elif self.target_selfplay_games is not None:
-                    self.training_status_msg = f"Completed {self.session_games_done} self-play games"
+                    self.training_status_msg = f"Completed {self.session_games_done} training games"
 
         self._bg_thread = threading.Thread(target=_worker, daemon=True, name="selfplay-trainer")
         self._bg_thread.start()
@@ -695,6 +830,9 @@ class ChessBotTrainer:
                 "infer_device": self.infer_device,
                 "is_training": self.is_training,
                 "training_status": self.training_status_msg,
+                "training_mode": self.config.training_mode,
+                "coach_backend": self.coach.backend_name,
+                "has_stockfish": self.coach.has_stockfish,
                 "session_games_done": self.session_games_done,
                 "target_selfplay_games": self.target_selfplay_games,
                 "latest_metrics": latest,
