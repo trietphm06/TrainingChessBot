@@ -5,7 +5,7 @@ An **AlphaZero-mini** chess bot built with **PyTorch**, **Monte Carlo Tree Searc
 ## Key Features
 
 - **Continual Game-by-Game Learning**: Automatically updates the Policy + Value neural network after every human-vs-bot game or training game.
-- **Zero-Setup Tactical Coach (with Optional Stockfish Auto-Upgrade)**: Supports three training modes (`Coach-Guided`, `Sparring vs Coach`, and `Pure Self-Play`). Works **100% out of the box** after `pip install -r requirements.txt` using the built-in iterative-deepening tactical engine (alpha-beta + quiescence + piece-square tables) to grade games, catch blunders, and distill strong policy/value targets. If a `stockfish` binary is also installed on your system, it is detected automatically.
+- **Zero-Setup Tactical Coach (with Optional Stockfish Auto-Upgrade)**: Works **100% out of the box** after `pip install -r requirements.txt` using the built-in pure-Python tactical engine, and automatically upgrades to **Stockfish UCI** if Stockfish is installed on your machine.
 - **Persistent Brain & One-Click Reset**:
   - Trained weights, replay buffer, and metrics are persisted automatically under `data/` (`checkpoints/latest.pt`, `replay_buffer.npz`, `metrics.json`) so the bot remembers what it learned across restarts.
   - Includes a **Start Elo** control (`50–3000`, default `100`) and a **Reset Brain** button with confirmation dialog in the Web UI (`POST /api/training/elo`, `POST /api/training/reset`) to wipe learned weights and return to `Gen 0`.
@@ -13,6 +13,18 @@ An **AlphaZero-mini** chess bot built with **PyTorch**, **Monte Carlo Tree Searc
 - **Interactive Web Studio**: Click or drag-and-drop chessboard, right-click square highlights & right-drag arrows (including knight L-arrows), promotion picker, live evaluation bar, top MCTS candidate move breakdown, Loss / Elo progression charts, and PGN game history replay.
 - **Fast Batched MCTS & Copy-Safe Terminal**: Uses batched leaf evaluation (`batch_size=8`) with virtual loss and transposition caching, plus a copy-safe launcher where `Ctrl+C` does not accidentally kill the server (`q` + Enter, `Ctrl+D`, or `Ctrl+X`/`Ctrl+Q` on Windows stops it cleanly).
 - **Apple Silicon & CPU Ready**: Automatically trains on `mps` (Apple Silicon GPU) or `cuda` when available, with low-latency CPU MCTS inference.
+
+## How Training Works
+
+- **Default Training (No Extra Software Required)**:
+  - The bot's brain is a PyTorch residual network (`ChessResNet`: 4 residual blocks, 64 channels) paired with batched PUCT Monte Carlo Tree Search (`MCTS`) and a disk-backed `ReplayBuffer`.
+  - In the default **Coach-Guided** mode, the bot plays games using its own neural network + MCTS, and after each game (self-play or human vs. bot) the **Built-in Tactical Engine** (iterative-deepening alpha-beta + quiescence search + MVV-LVA + 6-piece Piece-Square Tables) reviews positions, catches blunders, and distills corrected policy/value targets into the neural network.
+  - You can also switch between **Coach-Guided**, **Sparring vs Coach**, and **Pure Self-Play** directly in the Web UI.
+- **Optional: Install Stockfish for Stronger Coaching**:
+  - Installing Stockfish is **optional** — everything runs without it. However, if you want Grandmaster-level (~3500 Elo) blunder review and sparring, install Stockfish and the app will detect it automatically (via `PATH` or `STOCKFISH_PATH`):
+    - **macOS**: `brew install stockfish`
+    - **Ubuntu / Debian**: `sudo apt install stockfish`
+    - **Windows**: Download Stockfish and add it to `PATH`, or set `STOCKFISH_PATH=C:\path\to\stockfish.exe`
 
 ## Setup
 
@@ -36,7 +48,7 @@ Open `http://127.0.0.1:8000` in your browser (bound locally to `127.0.0.1`).
 ## Headless Self-Play Training (CLI)
 
 ```bash
-.venv/bin/python -m chess_bot.train --games 20 --sims 48 --eval
+.venv/bin/python -m chess_bot.train --games 20 --sims 24 --mode coach --eval
 ```
 
 ## Run Tests
