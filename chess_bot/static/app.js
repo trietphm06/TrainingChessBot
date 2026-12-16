@@ -58,6 +58,8 @@ const el = {
   hdrDevice: document.getElementById("hdr-device"),
   trainBadge: document.getElementById("train-state-badge"),
   trainMsg: document.getElementById("train-status-msg"),
+  inputInitialElo: document.getElementById("input-initial-elo"),
+  btnSetElo: document.getElementById("btn-set-elo"),
   inputTrainSims: document.getElementById("input-train-sims"),
   inputTrainGames: document.getElementById("input-train-games"),
   btnStepTrain: document.getElementById("btn-step-train"),
@@ -70,6 +72,7 @@ const el = {
   trainProgressPct: document.getElementById("train-progress-pct"),
   trainProgressFill: document.getElementById("train-progress-fill"),
   resetDialog: document.getElementById("reset-dialog"),
+  inputResetElo: document.getElementById("input-reset-elo"),
   btnCancelReset: document.getElementById("btn-cancel-reset"),
   btnConfirmReset: document.getElementById("btn-confirm-reset"),
   chartLoss: document.getElementById("chart-loss"),
@@ -145,6 +148,10 @@ function renderStatus(status) {
   el.trainBadge.className = `status-badge ${status.is_training ? "running" : "idle"}`;
   el.btnToggleTrain.textContent = status.is_training ? "Pause Self-Play" : "Start Self-Play";
   el.btnStepTrain.disabled = status.is_training;
+  el.btnSetElo.disabled = status.is_training;
+  if (document.activeElement !== el.inputInitialElo && status.initial_elo !== undefined) {
+    el.inputInitialElo.value = String(Math.round(status.initial_elo));
+  }
   el.batchTrainButtons.forEach((btn) => {
     btn.disabled = status.is_training;
   });
@@ -882,14 +889,30 @@ function wireEvents() {
 
   el.btnClosePgn.addEventListener("click", () => el.pgnDialog.close());
 
+  el.btnSetElo.addEventListener("click", async () => {
+    const initialElo = Math.max(50, Math.min(3000, Number(el.inputInitialElo.value) || 100));
+    el.inputInitialElo.value = String(Math.round(initialElo));
+    try {
+      const res = await apiJson("/api/training/elo", {
+        method: "POST",
+        body: JSON.stringify({ initial_elo: initialElo }),
+      });
+      renderStatus(res.status);
+      await refreshHistory();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
   el.btnStepTrain.addEventListener("click", async () => {
     el.btnStepTrain.disabled = true;
     el.trainMsg.textContent = "Running 1 self-play game & updating neural network...";
     try {
-      const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 32));
+      const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 16));
+      const initialElo = Math.max(50, Math.min(3000, Number(el.inputInitialElo.value) || 100));
       await apiJson("/api/training/step", {
         method: "POST",
-        body: JSON.stringify({ sims_per_move: sims }),
+        body: JSON.stringify({ sims_per_move: sims, initial_elo: initialElo }),
       });
       await refreshHistory();
     } catch (err) {
@@ -902,12 +925,13 @@ function wireEvents() {
   el.batchTrainButtons.forEach((btn) => {
     btn.addEventListener("click", async () => {
       const numGames = Number(btn.dataset.games);
-      const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 32));
+      const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 16));
+      const initialElo = Math.max(50, Math.min(3000, Number(el.inputInitialElo.value) || 100));
       el.inputTrainGames.value = String(numGames);
       try {
         const res = await apiJson("/api/training/start", {
           method: "POST",
-          body: JSON.stringify({ num_games: numGames, sims_per_move: sims }),
+          body: JSON.stringify({ num_games: numGames, sims_per_move: sims, initial_elo: initialElo }),
         });
         renderStatus(res.status);
       } catch (err) {
@@ -923,12 +947,13 @@ function wireEvents() {
         const res = await apiJson("/api/training/stop", { method: "POST" });
         renderStatus(res.status);
       } else {
-        const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 32));
+        const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 16));
+        const initialElo = Math.max(50, Math.min(3000, Number(el.inputInitialElo.value) || 100));
         const rawGames = el.inputTrainGames.value.trim();
         const numGames = rawGames ? Math.max(1, Number(rawGames)) : null;
         const res = await apiJson("/api/training/start", {
           method: "POST",
-          body: JSON.stringify({ num_games: numGames, sims_per_move: sims }),
+          body: JSON.stringify({ num_games: numGames, sims_per_move: sims, initial_elo: initialElo }),
         });
         renderStatus(res.status);
       }
@@ -951,6 +976,7 @@ function wireEvents() {
   });
 
   el.btnResetBrain.addEventListener("click", () => {
+    el.inputResetElo.value = el.inputInitialElo.value || "100";
     el.resetDialog.showModal();
   });
 
@@ -960,8 +986,13 @@ function wireEvents() {
 
   el.btnConfirmReset.addEventListener("click", async () => {
     el.btnConfirmReset.disabled = true;
+    const resetElo = Math.max(50, Math.min(3000, Number(el.inputResetElo.value) || 100));
     try {
-      await apiJson("/api/training/reset", { method: "POST" });
+      await apiJson("/api/training/reset", {
+        method: "POST",
+        body: JSON.stringify({ initial_elo: resetElo }),
+      });
+      el.inputInitialElo.value = String(Math.round(resetElo));
       el.resetDialog.close();
       await refreshHistory();
       await startNewGame();

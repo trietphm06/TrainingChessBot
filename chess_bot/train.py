@@ -11,11 +11,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Train TrainingChestBot via AlphaZero-mini self-play.")
     parser.add_argument("--games", type=int, default=10, help="Number of self-play games to run.")
     parser.add_argument("--sims", type=int, default=24, help="MCTS simulations per move during self-play.")
+    parser.add_argument("--elo", type=float, default=None, help="Set initial/starting Elo rating (50-3000).")
     parser.add_argument("--eval", action="store_true", help="Run baseline evaluation after training.")
     args = parser.parse_args()
 
     cfg = BotConfig()
     trainer = ChessBotTrainer(cfg)
+    if args.elo is not None:
+        trainer.set_initial_elo(args.elo)
     print(
         f"Starting TrainingChestBot | gen={trainer.generation} | "
         f"train_device={trainer.train_device} | replay={len(trainer.replay)}"

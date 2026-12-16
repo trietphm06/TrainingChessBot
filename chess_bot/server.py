@@ -11,7 +11,7 @@ from typing import Any, Literal
 import uuid
 
 import chess
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -53,11 +53,21 @@ class MoveRequest(BaseModel):
 
 class StartTrainingRequest(BaseModel):
     num_games: int | None = Field(default=None, ge=1, le=10000)
-    sims_per_move: int = Field(default=48, ge=8, le=200)
+    sims_per_move: int = Field(default=24, ge=8, le=200)
+    initial_elo: float | None = Field(default=None, ge=50.0, le=3000.0)
 
 
 class StepTrainingRequest(BaseModel):
-    sims_per_move: int = Field(default=32, ge=8, le=200)
+    sims_per_move: int = Field(default=16, ge=8, le=200)
+    initial_elo: float | None = Field(default=None, ge=50.0, le=3000.0)
+
+
+class SetEloRequest(BaseModel):
+    initial_elo: float = Field(..., ge=50.0, le=3000.0)
+
+
+class ResetRequest(BaseModel):
+    initial_elo: float | None = Field(default=None, ge=50.0, le=3000.0)
 
 
 app = FastAPI(title="TrainingChestBot", version="1.0.0")
@@ -330,6 +340,8 @@ def api_resign_game(game_id: str) -> dict[str, Any]:
 @app.post("/api/training/start")
 def api_training_start(req: StartTrainingRequest) -> dict[str, Any]:
     trainer = get_trainer()
+    if req.initial_elo is not None and trainer.total_games == 0 and not trainer.is_training:
+        trainer.set_initial_elo(req.initial_elo)
     started = trainer.start_background_training(
         num_games=req.num_games,
         sims_per_move=req.sims_per_move,
@@ -349,8 +361,19 @@ def api_training_step(req: StepTrainingRequest) -> dict[str, Any]:
     trainer = get_trainer()
     if trainer.is_training:
         raise HTTPException(status_code=409, detail="Background training is currently running")
+    if req.initial_elo is not None and trainer.total_games == 0:
+        trainer.set_initial_elo(req.initial_elo)
     rec = trainer.play_selfplay_game(num_simulations=req.sims_per_move)
     return {"record": rec, "status": trainer.get_status()}
+
+
+@app.post("/api/training/elo")
+def api_training_set_elo(req: SetEloRequest) -> dict[str, Any]:
+    trainer = get_trainer()
+    if trainer.is_training:
+        raise HTTPException(status_code=409, detail="Pause self-play before changing Elo")
+    status = trainer.set_initial_elo(req.initial_elo)
+    return {"status": status}
 
 
 @app.post("/api/training/evaluate")
@@ -361,9 +384,9 @@ def api_training_evaluate() -> dict[str, Any]:
 
 
 @app.post("/api/training/reset")
-def api_training_reset() -> dict[str, Any]:
+def api_training_reset(req: ResetRequest | None = Body(default=None)) -> dict[str, Any]:
     trainer = get_trainer()
-    status = trainer.reset()
+    status = trainer.reset(initial_elo=req.initial_elo if req else None)
     with _games_lock:
         _games.clear()
     return {"reset": True, "status": status}
