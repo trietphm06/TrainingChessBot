@@ -168,11 +168,6 @@
             </select>
           </label>
           <label class="field compact">
-            <span>Start Elo</span>
-            <input id="input-initial-elo" type="number" min="50" max="3000" step="50" value="100" />
-          </label>
-          <button id="btn-set-elo" class="btn btn-secondary" type="button">Set Elo</button>
-          <label class="field compact">
             <span>Sims/move</span>
             <input id="input-train-sims" type="number" min="8" max="200" value="16" />
           </label>
@@ -238,12 +233,8 @@
   <dialog id="reset-dialog" class="modal">
     <h3>Reset Bot Brain?</h3>
     <p class="small-text muted">
-      This will delete all learned neural weights, replay buffer samples, and game history, returning the bot to Gen 0.
+      This will delete all learned neural weights, replay buffer samples, and game history, returning the bot to Gen 0 (100 Elo).
     </p>
-    <label class="field" style="margin-bottom: 12px;">
-      <span>Starting Elo</span>
-      <input id="input-reset-elo" type="number" min="50" max="3000" step="50" value="100" />
-    </label>
     <div class="button-row">
       <button id="btn-cancel-reset" class="btn btn-secondary" type="button">Cancel</button>
       <button id="btn-confirm-reset" class="btn btn-danger" type="button">Confirm Reset</button>

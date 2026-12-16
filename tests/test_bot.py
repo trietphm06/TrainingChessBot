@@ -189,19 +189,12 @@ def test_web_api_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert r_step.json()["status"]["generation"] == 2
     assert r_step.json()["status"]["selfplay_games"] == 1
 
-    # Adjust starting/current Elo via API
-    r_elo = client.post("/api/training/elo", json={"initial_elo": 500})
-    assert r_elo.status_code == 200
-    assert r_elo.json()["status"]["elo_estimate"] == 500.0
-    assert r_elo.json()["status"]["initial_elo"] == 500.0
-
-    # Reset brain via API with custom starting Elo
-    r_reset = client.post("/api/training/reset", json={"initial_elo": 350})
+    # Reset brain via API clears memory & returns Elo to fixed 100 baseline
+    r_reset = client.post("/api/training/reset")
     assert r_reset.status_code == 200
     reset_status = r_reset.json()["status"]
     assert reset_status["generation"] == 0
     assert reset_status["total_games"] == 0
     assert reset_status["total_positions"] == 0
-    assert reset_status["elo_estimate"] == 350.0
-    assert reset_status["initial_elo"] == 350.0
+    assert reset_status["elo_estimate"] == 100.0
     assert not (tmp_path / "data/checkpoints/latest.pt").exists()

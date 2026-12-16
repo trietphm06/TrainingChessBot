@@ -263,7 +263,6 @@ class ChessBotTrainer:
                 "human_games": self.human_games,
                 "total_positions": len(self.replay),
                 "total_train_steps": self.total_train_steps,
-                "initial_elo": round(self.config.initial_elo, 1),
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,
                 "history": self.history[-500:],
@@ -763,26 +762,10 @@ class ChessBotTrainer:
             self._bg_thread.join(timeout=2.0)
         self.is_training = False
 
-    def set_initial_elo(self, initial_elo: float) -> dict[str, Any]:
-        """Update the bot's starting/current Elo rating before or between training runs."""
-        clamped = round(min(max(float(initial_elo), 50.0), 3000.0), 1)
-        with self._lock:
-            self.config.initial_elo = clamped
-            self.config.min_elo = min(self.config.min_elo, clamped)
-            self.elo_estimate = clamped
-            self.training_status_msg = f"Initial Elo set to {int(round(clamped))}"
-            if self.total_games > 0 or self._latest_ckpt_path().exists():
-                self.save_state(save_replay=False)
-        return self.get_status()
-
-    def reset(self, initial_elo: float | None = None) -> dict[str, Any]:
+    def reset(self) -> dict[str, Any]:
         """Reset neural weights, replay buffer, metrics, and persisted checkpoint files."""
         self.stop_background_training()
         with self._lock:
-            if initial_elo is not None:
-                clamped = round(min(max(float(initial_elo), 50.0), 3000.0), 1)
-                self.config.initial_elo = clamped
-                self.config.min_elo = min(self.config.min_elo, clamped)
             self.model = ChessResNet(
                 input_planes=self.config.input_planes,
                 channels=self.config.channels,
@@ -823,7 +806,6 @@ class ChessBotTrainer:
                 "human_games": self.human_games,
                 "total_positions": len(self.replay),
                 "total_train_steps": self.total_train_steps,
-                "initial_elo": round(self.config.initial_elo, 1),
                 "elo_estimate": round(self.elo_estimate, 1),
                 "baseline_win_rate": self.baseline_win_rate,
                 "train_device": self.train_device,

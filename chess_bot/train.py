@@ -17,14 +17,11 @@ def main() -> None:
         default="coach",
         help="Training mode: coach (Stockfish-guided), sparring (vs Coach), or selfplay (pure).",
     )
-    parser.add_argument("--elo", type=float, default=None, help="Set initial/starting Elo rating (50-3000).")
     parser.add_argument("--eval", action="store_true", help="Run baseline evaluation after training.")
     args = parser.parse_args()
 
     cfg = BotConfig(training_mode=args.mode)
     trainer = ChessBotTrainer(cfg)
-    if args.elo is not None:
-        trainer.set_initial_elo(args.elo)
     print(
         f"Starting TrainingChestBot | gen={trainer.generation} | mode={args.mode} | "
         f"coach={trainer.coach.backend_name} | train_device={trainer.train_device} | replay={len(trainer.replay)}"
