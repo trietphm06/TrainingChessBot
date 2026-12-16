@@ -181,7 +181,7 @@ class ChessBotTrainer:
         self.selfplay_games: int = 0
         self.human_games: int = 0
         self.total_train_steps: int = 0
-        self.elo_estimate: float = 800.0
+        self.elo_estimate: float = self.config.initial_elo
         self.baseline_win_rate: float | None = None
         self.history: list[dict[str, Any]] = []
         self.recent_games: list[dict[str, Any]] = []
@@ -218,7 +218,7 @@ class ChessBotTrainer:
             self.selfplay_games = int(ckpt.get("selfplay_games", 0))
             self.human_games = int(ckpt.get("human_games", 0))
             self.total_train_steps = int(ckpt.get("total_train_steps", 0))
-            self.elo_estimate = float(ckpt.get("elo_estimate", 800.0))
+            self.elo_estimate = float(ckpt.get("elo_estimate", self.config.initial_elo))
             self.baseline_win_rate = ckpt.get("baseline_win_rate")
 
         self.replay.load(self.config.replay_path)
@@ -477,8 +477,13 @@ class ChessBotTrainer:
                 bot_score = 1.0
             else:
                 bot_score = 0.0
-            expected = 1.0 / (1.0 + 10.0 ** ((1000.0 - self.elo_estimate) / 400.0))
-            self.elo_estimate = max(400.0, self.elo_estimate + 24.0 * (bot_score - expected))
+            expected = 1.0 / (
+                1.0 + 10.0 ** ((self.config.human_elo_anchor - self.elo_estimate) / 400.0)
+            )
+            self.elo_estimate = round(
+                max(self.config.min_elo, self.elo_estimate + 32.0 * (bot_score - expected)),
+                1,
+            )
 
             white_name = "Human" if human_color == chess.WHITE else f"Bot Gen-{self.generation - 1}"
             black_name = "Human" if human_color == chess.BLACK else f"Bot Gen-{self.generation - 1}"
@@ -560,10 +565,12 @@ class ChessBotTrainer:
 
         win_rate = round(points / n_games, 3)
         self.baseline_win_rate = win_rate
-        # Map win_rate vs ~1000 Elo depth-1 baseline onto Elo estimate smoothly
-        clamped = min(max(win_rate, 0.05), 0.95)
-        implied_elo = 1000.0 - 400.0 * np.log10((1.0 - clamped) / clamped)
-        self.elo_estimate = round(0.6 * self.elo_estimate + 0.4 * float(implied_elo), 1)
+        # Match Elo update against depth-1 material baseline
+        expected_per_game = 1.0 / (
+            1.0 + 10.0 ** ((self.config.baseline_elo - self.elo_estimate) / 400.0)
+        )
+        delta = 32.0 * (points - n_games * expected_per_game)
+        self.elo_estimate = round(max(self.config.min_elo, self.elo_estimate + delta), 1)
         return win_rate
 
     def run_baseline_evaluation(self) -> dict[str, Any]:
@@ -640,7 +647,7 @@ class ChessBotTrainer:
             self.selfplay_games = 0
             self.human_games = 0
             self.total_train_steps = 0
-            self.elo_estimate = 800.0
+            self.elo_estimate = self.config.initial_elo
             self.baseline_win_rate = None
             self.history = []
             self.recent_games = []

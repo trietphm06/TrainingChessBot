@@ -59,6 +59,11 @@ const el = {
   btnToggleTrain: document.getElementById("btn-toggle-train"),
   btnEvalBaseline: document.getElementById("btn-eval-baseline"),
   btnResetBrain: document.getElementById("btn-reset-brain"),
+  batchTrainButtons: document.querySelectorAll(".btn-batch-train"),
+  trainProgressWrap: document.getElementById("train-progress-wrap"),
+  trainProgressText: document.getElementById("train-progress-text"),
+  trainProgressPct: document.getElementById("train-progress-pct"),
+  trainProgressFill: document.getElementById("train-progress-fill"),
   resetDialog: document.getElementById("reset-dialog"),
   btnCancelReset: document.getElementById("btn-cancel-reset"),
   btnConfirmReset: document.getElementById("btn-confirm-reset"),
@@ -135,6 +140,20 @@ function renderStatus(status) {
   el.trainBadge.className = `status-badge ${status.is_training ? "running" : "idle"}`;
   el.btnToggleTrain.textContent = status.is_training ? "Tạm dừng Self-Play" : "Bắt đầu Self-Play";
   el.btnStepTrain.disabled = status.is_training;
+  el.batchTrainButtons.forEach((btn) => {
+    btn.disabled = status.is_training;
+  });
+  if (status.is_training && status.target_selfplay_games) {
+    const done = status.session_games_done || 0;
+    const target = status.target_selfplay_games;
+    const pct = Math.min(100, Math.round((done / target) * 100));
+    el.trainProgressWrap.classList.remove("hidden");
+    el.trainProgressText.textContent = `Tiến độ lô tự học: ${done} / ${target} ván`;
+    el.trainProgressPct.textContent = `${pct}%`;
+    el.trainProgressFill.style.width = `${pct}%`;
+  } else {
+    el.trainProgressWrap.classList.add("hidden");
+  }
   if (status.training_status) {
     el.trainMsg.textContent = status.training_status;
   }
@@ -656,6 +675,23 @@ function wireEvents() {
     } finally {
       el.btnStepTrain.disabled = false;
     }
+  });
+
+  el.batchTrainButtons.forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const numGames = Number(btn.dataset.games);
+      const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 32));
+      el.inputTrainGames.value = String(numGames);
+      try {
+        const res = await apiJson("/api/training/start", {
+          method: "POST",
+          body: JSON.stringify({ num_games: numGames, sims_per_move: sims }),
+        });
+        renderStatus(res.status);
+      } catch (err) {
+        alert(err.message);
+      }
+    });
   });
 
   el.btnToggleTrain.addEventListener("click", async () => {

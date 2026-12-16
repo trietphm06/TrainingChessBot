@@ -50,6 +50,10 @@ class BotConfig:
     eval_games: int = 4
     eval_mcts_sims: int = 32
     baseline_depth: int = 1
+    initial_elo: float = 100.0
+    min_elo: float = 100.0
+    baseline_elo: float = 600.0
+    human_elo_anchor: float = 800.0
 
     # Device
     device: str = ""

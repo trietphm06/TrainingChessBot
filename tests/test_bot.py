@@ -100,6 +100,7 @@ def test_trainer_selfplay_and_persistence(tmp_path: Path):
     )
     trainer = ChessBotTrainer(cfg)
     assert trainer.generation == 0
+    assert trainer.elo_estimate == 100.0
 
     rec = trainer.play_selfplay_game()
     assert rec["generation"] == 1
@@ -177,4 +178,5 @@ def test_web_api_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert reset_status["generation"] == 0
     assert reset_status["total_games"] == 0
     assert reset_status["total_positions"] == 0
+    assert reset_status["elo_estimate"] == 100.0
     assert not (tmp_path / "data/checkpoints/latest.pt").exists()

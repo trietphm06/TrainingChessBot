@@ -23,7 +23,7 @@
       </div>
       <div class="pill">
         <span class="pill-label">Elo ước lượng</span>
-        <strong id="hdr-elo">800</strong>
+        <strong id="hdr-elo">100</strong>
       </div>
       <div class="pill">
         <span class="pill-label">Ván đã học</span>
@@ -131,6 +131,24 @@
         <p id="train-status-msg" class="muted small-text">
           Bot tự động học sau mỗi ván đấu với bạn, hoặc bạn có thể cho bot tự đấu (self-play) để tăng sức mạnh.
         </p>
+
+        <div class="batch-row" aria-label="Tự học nhanh theo lô">
+          <span class="batch-label">Tự học nhanh:</span>
+          <button class="btn btn-secondary btn-batch-train" type="button" data-games="10">+10 Ván</button>
+          <button class="btn btn-secondary btn-batch-train" type="button" data-games="25">+25 Ván</button>
+          <button class="btn btn-secondary btn-batch-train" type="button" data-games="50">+50 Ván</button>
+          <button class="btn btn-secondary btn-batch-train" type="button" data-games="100">+100 Ván</button>
+        </div>
+
+        <div id="train-progress-wrap" class="train-progress-wrap hidden">
+          <div class="train-progress-head">
+            <span id="train-progress-text">Đang chạy lô tự học...</span>
+            <span id="train-progress-pct">0%</span>
+          </div>
+          <div class="cand-bar">
+            <div id="train-progress-fill" class="cand-fill" style="width: 0%;"></div>
+          </div>
+        </div>
 
         <div class="train-controls">
           <label class="field compact">
