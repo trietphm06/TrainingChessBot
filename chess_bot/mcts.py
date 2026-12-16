@@ -147,12 +147,13 @@ class MCTS:
         temperature: float = 0.0,
         add_dirichlet: bool = False,
         root_node: MCTSNode | None = None,
+        avoid_repetition: bool = True,
     ) -> dict[str, Any]:
         """Run batched MCTS from `board` and return move, pi, value, candidates, and root_node."""
         self.model.eval()
         eval_cache: dict[Any, tuple[np.ndarray, float, dict[int, chess.Move]]] = {}
 
-        root_term = self._terminal_value(board, check_claim_draw=True)
+        root_term = self._terminal_value(board, check_claim_draw=False)
         if root_term is not None:
             raise ValueError("MCTS.search called on a terminal board with no legal moves.")
 
@@ -232,14 +233,39 @@ class MCTS:
         actions = list(root.children.keys())
         visits = np.array([root.children[a].visit_count for a in actions], dtype=np.float64)
 
-        if visits.sum() == 0:
+        if visits.sum() > 0:
+            refined_value = float(
+                sum(root.children[a].visit_count * root.children[a].q_value for a in actions)
+                / visits.sum()
+            )
+        else:
+            refined_value = root_value
+
+        effective_visits = visits.copy()
+        if avoid_repetition and refined_value > -0.35 and len(board.move_stack) >= 4 and len(actions) > 1:
+            penalties = np.ones(len(actions), dtype=np.float64)
+            has_non_repeating = False
+            for idx, a in enumerate(actions):
+                mv = root.action_to_move[a]
+                board.push(mv)
+                if board.is_repetition(3):
+                    penalties[idx] = 0.01
+                elif board.is_repetition(2):
+                    penalties[idx] = 0.15
+                else:
+                    has_non_repeating = True
+                board.pop()
+            if has_non_repeating:
+                effective_visits = np.maximum(effective_visits, 1e-3) * penalties
+
+        if effective_visits.sum() == 0:
             probs = np.full(len(actions), 1.0 / len(actions), dtype=np.float64)
         elif temperature <= 1e-3:
-            best_idx = int(np.argmax(visits))
+            best_idx = int(np.argmax(effective_visits))
             probs = np.zeros(len(actions), dtype=np.float64)
             probs[best_idx] = 1.0
         else:
-            scaled = visits ** (1.0 / temperature)
+            scaled = effective_visits ** (1.0 / temperature)
             probs = scaled / scaled.sum()
 
         for a, p in zip(actions, probs):
@@ -269,14 +295,6 @@ class MCTS:
                     "q_value": round(c.q_value, 4),
                 }
             )
-
-        if visits.sum() > 0:
-            refined_value = float(
-                sum(root.children[a].visit_count * root.children[a].q_value for a in actions)
-                / visits.sum()
-            )
-        else:
-            refined_value = root_value
 
         return {
             "move": chosen_move,

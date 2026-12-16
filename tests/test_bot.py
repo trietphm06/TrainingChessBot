@@ -90,6 +90,20 @@ def test_model_and_mcts_output():
     assert res2["move"] in next_board.legal_moves
 
 
+def test_mcts_avoids_threefold_repetition():
+    model = ChessResNet(channels=32, num_res_blocks=2)
+    mcts = MCTS(model=model, device="cpu")
+    board = chess.Board()
+    # After 7 plies, Black playing f6g8 would immediately create a threefold repetition
+    for uci in ["g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1"]:
+        board.push(chess.Move.from_uci(uci))
+
+    rep_move = chess.Move.from_uci("f6g8")
+    for _ in range(5):
+        res = mcts.search(board, num_simulations=12, temperature=0.0, avoid_repetition=True)
+        assert res["move"] != rep_move
+
+
 def test_teacher_coach_blunder_detection():
     coach = TeacherCoach(time_limit=0.02)
     try:

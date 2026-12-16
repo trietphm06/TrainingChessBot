@@ -440,6 +440,24 @@ class TeacherCoach:
             "coach": self.backend_name,
         }
 
+    def _choose_non_repeating_move(self, board: chess.Board) -> chess.Move:
+        ev = self.evaluate_position(board, multipv=3)
+        best_mv: chess.Move = ev["best_move"]
+        if ev["best_cp"] > -80.0 and len(board.move_stack) >= 4:
+            board.push(best_mv)
+            repeats = board.is_repetition(2) or board.can_claim_threefold_repetition()
+            board.pop()
+            if repeats:
+                for mv in board.legal_moves:
+                    if mv == best_mv:
+                        continue
+                    board.push(mv)
+                    alt_repeats = board.is_repetition(2) or board.can_claim_threefold_repetition()
+                    board.pop()
+                    if not alt_repeats:
+                        return mv
+        return best_mv
+
     def choose_sparring_move(self, board: chess.Board, skill_level: int = 1) -> chess.Move:
         """Choose a sparring opponent move using Stockfish (at low skill) or built-in engine."""
         with self._lock:
@@ -453,8 +471,7 @@ class TeacherCoach:
                 except Exception:
                     self._engine = None
 
-        ev = self.evaluate_position(board, multipv=1)
-        return ev["best_move"]
+        return self._choose_non_repeating_move(board)
 
     def choose_ladder_move(self, board: chess.Board, tier: int = 2) -> chess.Move:
         """Choose a move for Elo-ladder evaluation (Tier 2 ~1000 Elo, Tier 3 ~1400 Elo)."""
@@ -478,8 +495,7 @@ class TeacherCoach:
             return scored[0][0]
 
         # Tier 3 (~1400 Elo): full iterative-deepening tactical search
-        ev = self.evaluate_position(board, multipv=1)
-        return ev["best_move"]
+        return self._choose_non_repeating_move(board)
 
     def review_game(
         self,

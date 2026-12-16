@@ -423,7 +423,18 @@ class ChessBotTrainer:
 
         ply = 0
         reuse_root = None
-        while not board.is_game_over(claim_draw=True) and ply < self.config.max_game_plies:
+        outcome: chess.Outcome | None = None
+        draw_term: str | None = None
+        while ply < self.config.max_game_plies:
+            outcome = board.outcome(claim_draw=False)
+            if outcome is not None:
+                break
+            if board.is_repetition(3):
+                draw_term = "threefold_repetition"
+                break
+            if board.is_fifty_moves():
+                draw_term = "fifty_moves"
+                break
             planes = board_to_planes(board)
             turns_list.append(board.turn)
             planes_list.append(planes)
@@ -435,13 +446,19 @@ class ChessBotTrainer:
                 pis_list.append(pi)
                 reuse_root = MCTS.advance_root(reuse_root, mv)
             else:
-                temp = 1.0 if ply < self.config.temp_threshold_plies else 0.05
+                if ply < self.config.temp_threshold_plies:
+                    temp = 1.0
+                elif ply < 60:
+                    temp = 0.30
+                else:
+                    temp = 0.15
                 res = mcts.search(
                     board,
                     num_simulations=sims,
                     temperature=temp,
                     add_dirichlet=True,
                     root_node=reuse_root,
+                    avoid_repetition=True,
                 )
                 pis_list.append(res["pi"])
                 mv = res["move"]
@@ -451,7 +468,8 @@ class ChessBotTrainer:
             board.push(mv)
             ply += 1
 
-        outcome = board.outcome(claim_draw=True)
+        if outcome is None:
+            outcome = board.outcome(claim_draw=False)
         if outcome is not None:
             if outcome.winner is None:
                 white_z = 0.0
@@ -463,6 +481,10 @@ class ChessBotTrainer:
                 white_z = -1.0
                 result_str = "0-1"
             termination = outcome.termination.name.lower()
+        elif draw_term is not None:
+            white_z = 0.0
+            result_str = "1/2-1/2"
+            termination = draw_term
         else:
             diff = material_balance(board, chess.WHITE)
             white_z = float(np.tanh(diff / 8.0) * 0.6)
@@ -482,9 +504,16 @@ class ChessBotTrainer:
             )
 
         with self._lock:
+            is_threefold = draw_term == "threefold_repetition" or (
+                outcome is not None
+                and outcome.termination == chess.Termination.FIVEFOLD_REPETITION
+            )
             for planes, pi, turn in zip(planes_list, pis_list, turns_list):
                 if pi is not None:
-                    z = white_z if turn == chess.WHITE else -white_z
+                    if is_threefold:
+                        z = -self.config.repetition_contempt
+                    else:
+                        z = white_z if turn == chess.WHITE else -white_z
                     self.replay.add_dense(planes, pi, z)
             for c_planes, c_pi, c_v in coach_samples:
                 self.replay.add_dense(c_planes, c_pi, c_v)

@@ -34,8 +34,9 @@ class BotConfig:
     c_puct: float = 1.5
     dirichlet_alpha: float = 0.3
     dirichlet_epsilon: float = 0.25
-    temp_threshold_plies: int = 16
+    temp_threshold_plies: int = 24
     max_game_plies: int = 120
+    repetition_contempt: float = 0.15
 
     # Training / Continual Learning
     replay_capacity: int = 25000
