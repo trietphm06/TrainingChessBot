@@ -5,7 +5,7 @@ An **AlphaZero-mini** chess bot built with **PyTorch**, **Monte Carlo Tree Searc
 ## Key Features
 
 - **Continual Game-by-Game Learning**: Automatically updates the Policy + Value neural network after every human-vs-bot game or training game.
-- **Stockfish-Guided Coaching (with Built-in Tactical Fallback)**: Supports three training modes (`Coach-Guided`, `Sparring vs Coach`, and `Pure Self-Play`). When `stockfish` is installed on your system (or specified via `STOCKFISH_PATH`), Stockfish reviews games after play, flags blunders, and distills strong policy/value targets into the neural network; otherwise a built-in tactical alpha-beta coach is used automatically.
+- **Zero-Setup Tactical Coach (with Optional Stockfish Auto-Upgrade)**: Supports three training modes (`Coach-Guided`, `Sparring vs Coach`, and `Pure Self-Play`). Works **100% out of the box** after `pip install -r requirements.txt` using the built-in iterative-deepening tactical engine (alpha-beta + quiescence + piece-square tables) to grade games, catch blunders, and distill strong policy/value targets. If a `stockfish` binary is also installed on your system, it is detected automatically.
 - **Persistent Brain & One-Click Reset**:
   - Trained weights, replay buffer, and metrics are persisted automatically under `data/` (`checkpoints/latest.pt`, `replay_buffer.npz`, `metrics.json`) so the bot remembers what it learned across restarts.
   - Includes a **Start Elo** control (`50–3000`, default `100`) and a **Reset Brain** button with confirmation dialog in the Web UI (`POST /api/training/elo`, `POST /api/training/reset`) to wipe learned weights and return to `Gen 0`.
@@ -23,11 +23,6 @@ cd TrainingChessBot
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-
-# Optional (recommended for GM-level coaching): install Stockfish
-# macOS: brew install stockfish
-# Ubuntu/Debian: sudo apt install stockfish
-# Windows: download Stockfish and add to PATH or set STOCKFISH_PATH
 ```
 
 ## Run the Web UI

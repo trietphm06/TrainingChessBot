@@ -59,7 +59,7 @@ class BotConfig:
     training_mode: str = "coach"  # "coach" | "sparring" | "selfplay"
     stockfish_path: str | None = None
     coach_time_limit: float = 0.015
-    coach_max_positions_per_game: int = 24
+    coach_max_positions_per_game: int = 12
     sparring_skill_level: int = 1
 
     # Device
