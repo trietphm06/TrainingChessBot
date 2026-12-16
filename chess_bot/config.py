@@ -29,13 +29,13 @@ class BotConfig:
     channels: int = 64
 
     # MCTS
-    mcts_sims_selfplay: int = 48
-    mcts_sims_play: int = 96
+    mcts_sims_selfplay: int = 24
+    mcts_sims_play: int = 48
     c_puct: float = 1.5
     dirichlet_alpha: float = 0.3
     dirichlet_epsilon: float = 0.25
-    temp_threshold_plies: int = 18
-    max_game_plies: int = 160
+    temp_threshold_plies: int = 16
+    max_game_plies: int = 120
 
     # Training / Continual Learning
     replay_capacity: int = 25000
@@ -48,7 +48,7 @@ class BotConfig:
     human_sample_repeat: int = 2
     eval_interval_games: int = 5
     eval_games: int = 4
-    eval_mcts_sims: int = 32
+    eval_mcts_sims: int = 24
     baseline_depth: int = 1
     initial_elo: float = 100.0
     min_elo: float = 100.0

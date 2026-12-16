@@ -10,7 +10,7 @@ from .trainer import ChessBotTrainer
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train TrainingChestBot via AlphaZero-mini self-play.")
     parser.add_argument("--games", type=int, default=10, help="Number of self-play games to run.")
-    parser.add_argument("--sims", type=int, default=48, help="MCTS simulations per move during self-play.")
+    parser.add_argument("--sims", type=int, default=24, help="MCTS simulations per move during self-play.")
     parser.add_argument("--eval", action="store_true", help="Run baseline evaluation after training.")
     args = parser.parse_args()
 

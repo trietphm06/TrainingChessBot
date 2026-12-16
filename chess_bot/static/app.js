@@ -26,10 +26,15 @@ const state = {
   pendingPromo: null,
   busy: false,
   historyCache: null,
+  highlights: new Map(),
+  arrows: [],
+  rightDrag: null,
 };
 
 const el = {
+  boardContainer: document.getElementById("board-container"),
   board: document.getElementById("chessboard"),
+  annotations: document.getElementById("board-annotations"),
   evalWhite: document.getElementById("eval-bar-white"),
   evalLabel: document.getElementById("eval-score-label"),
   topName: document.getElementById("top-player-name"),
@@ -277,6 +282,162 @@ function renderBoard() {
 
   el.btnUndo.disabled = g.status !== "playing" || g.moves_uci.length < 2 || state.busy;
   el.btnResign.disabled = g.status !== "playing" || state.busy;
+  renderAnnotations();
+}
+
+function getAnnotationColor(ev) {
+  if (ev.shiftKey) return "rgba(155, 199, 0, 0.85)";
+  if (ev.altKey) return "rgba(82, 176, 220, 0.85)";
+  if (ev.ctrlKey || ev.metaKey) return "rgba(247, 198, 49, 0.85)";
+  return "rgba(235, 97, 80, 0.85)";
+}
+
+function squareFromPoint(clientX, clientY) {
+  const target = document.elementFromPoint(clientX, clientY);
+  const sqEl = target?.closest?.(".square");
+  return sqEl ? sqEl.dataset.square : null;
+}
+
+function squareGeometry(sq) {
+  const fileIdx = FILES.indexOf(sq[0]);
+  const rankIdx = RANKS.indexOf(sq[1]);
+  const col = state.flipped ? 7 - fileIdx : fileIdx;
+  const row = state.flipped ? 7 - rankIdx : rankIdx;
+  return { x: col * 100 + 50, y: row * 100 + 50, x0: col * 100, y0: row * 100 };
+}
+
+function createArrowElements(ns, fromSq, toSq, color, isPreview = false) {
+  const a = squareGeometry(fromSq);
+  const b = squareGeometry(toSq);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const opacity = isPreview ? "0.55" : "0.85";
+
+  const isKnight =
+    (Math.abs(dx) === 100 && Math.abs(dy) === 200) ||
+    (Math.abs(dx) === 200 && Math.abs(dy) === 100);
+
+  const g = document.createElementNS(ns, "g");
+  g.setAttribute("opacity", opacity);
+
+  let ux = 0;
+  let uy = 0;
+  let tipX = b.x;
+  let tipY = b.y;
+  let shaftEndX = b.x;
+  let shaftEndY = b.y;
+
+  if (isKnight) {
+    // L-shaped knight arrow: long leg first, then short leg toward target
+    const elbowX = Math.abs(dx) > Math.abs(dy) ? b.x : a.x;
+    const elbowY = Math.abs(dx) > Math.abs(dy) ? a.y : b.y;
+    const sdx = b.x - elbowX;
+    const sdy = b.y - elbowY;
+    const slen = Math.hypot(sdx, sdy) || 1;
+    ux = sdx / slen;
+    uy = sdy / slen;
+
+    const ldx = elbowX - a.x;
+    const ldy = elbowY - a.y;
+    const llen = Math.hypot(ldx, ldy) || 1;
+    const startX = a.x + (ldx / llen) * 20;
+    const startY = a.y + (ldy / llen) * 20;
+
+    tipX = b.x - ux * 8;
+    tipY = b.y - uy * 8;
+    shaftEndX = b.x - ux * 28;
+    shaftEndY = b.y - uy * 28;
+
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", `M ${startX} ${startY} L ${elbowX} ${elbowY} L ${shaftEndX} ${shaftEndY}`);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", color);
+    path.setAttribute("stroke-width", "18");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    g.appendChild(path);
+  } else {
+    const len = Math.hypot(dx, dy) || 1;
+    ux = dx / len;
+    uy = dy / len;
+    const startX = a.x + ux * 20;
+    const startY = a.y + uy * 20;
+    tipX = b.x - ux * 8;
+    tipY = b.y - uy * 8;
+    shaftEndX = b.x - ux * 28;
+    shaftEndY = b.y - uy * 28;
+
+    const line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", String(startX));
+    line.setAttribute("y1", String(startY));
+    line.setAttribute("x2", String(shaftEndX));
+    line.setAttribute("y2", String(shaftEndY));
+    line.setAttribute("stroke", color);
+    line.setAttribute("stroke-width", "18");
+    line.setAttribute("stroke-linecap", "round");
+    g.appendChild(line);
+  }
+
+  // Arrowhead triangle
+  const px = -uy;
+  const py = ux;
+  const headBaseX = tipX - ux * 26;
+  const headBaseY = tipY - uy * 26;
+  const halfW = 20;
+  const p1 = `${tipX},${tipY}`;
+  const p2 = `${headBaseX + px * halfW},${headBaseY + py * halfW}`;
+  const p3 = `${headBaseX - px * halfW},${headBaseY - py * halfW}`;
+
+  const poly = document.createElementNS(ns, "polygon");
+  poly.setAttribute("points", `${p1} ${p2} ${p3}`);
+  poly.setAttribute("fill", color);
+  g.appendChild(poly);
+
+  return g;
+}
+
+function renderAnnotations() {
+  if (!el.annotations) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const nodes = [];
+
+  for (const [sq, color] of state.highlights.entries()) {
+    const geom = squareGeometry(sq);
+    const rect = document.createElementNS(ns, "rect");
+    rect.setAttribute("x", String(geom.x0));
+    rect.setAttribute("y", String(geom.y0));
+    rect.setAttribute("width", "100");
+    rect.setAttribute("height", "100");
+    rect.setAttribute("fill", color);
+    rect.setAttribute("fill-opacity", "0.45");
+    nodes.push(rect);
+  }
+
+  for (const arrow of state.arrows) {
+    nodes.push(createArrowElements(ns, arrow.from, arrow.to, arrow.color, false));
+  }
+
+  if (state.rightDrag && state.rightDrag.currentSq && state.rightDrag.currentSq !== state.rightDrag.fromSq) {
+    nodes.push(
+      createArrowElements(
+        ns,
+        state.rightDrag.fromSq,
+        state.rightDrag.currentSq,
+        state.rightDrag.color,
+        true
+      )
+    );
+  }
+
+  el.annotations.replaceChildren(...nodes);
+}
+
+function clearAnnotations() {
+  if (state.highlights.size === 0 && state.arrows.length === 0 && !state.rightDrag) return;
+  state.highlights.clear();
+  state.arrows = [];
+  state.rightDrag = null;
+  renderAnnotations();
 }
 
 function renderMovesList(movesSan) {
@@ -437,6 +598,7 @@ async function submitMove(uci) {
 async function startNewGame() {
   state.busy = true;
   state.selectedSquare = null;
+  clearAnnotations();
   try {
     const color = el.selectColor.value;
     const sims = Number(el.selectSims.value);
@@ -609,6 +771,66 @@ async function refreshHistory() {
 
 function wireEvents() {
   el.btnNew.addEventListener("click", startNewGame);
+
+  // Chess.com-style right-click highlights & right-drag arrows
+  el.boardContainer.addEventListener("contextmenu", (ev) => ev.preventDefault());
+
+  el.boardContainer.addEventListener("mousedown", (ev) => {
+    if (ev.button === 0) {
+      clearAnnotations();
+      return;
+    }
+    if (ev.button === 2) {
+      ev.preventDefault();
+      const sq = squareFromPoint(ev.clientX, ev.clientY);
+      if (sq) {
+        state.rightDrag = {
+          fromSq: sq,
+          currentSq: sq,
+          color: getAnnotationColor(ev),
+        };
+        renderAnnotations();
+      }
+    }
+  });
+
+  window.addEventListener("mousemove", (ev) => {
+    if (!state.rightDrag) return;
+    const sq = squareFromPoint(ev.clientX, ev.clientY);
+    if (sq !== state.rightDrag.currentSq) {
+      state.rightDrag.currentSq = sq;
+      renderAnnotations();
+    }
+  });
+
+  window.addEventListener("mouseup", (ev) => {
+    if (ev.button !== 2 || !state.rightDrag) return;
+    const drag = state.rightDrag;
+    const targetSq = squareFromPoint(ev.clientX, ev.clientY) || drag.currentSq;
+    state.rightDrag = null;
+
+    if (targetSq && targetSq === drag.fromSq) {
+      if (state.highlights.get(targetSq) === drag.color) {
+        state.highlights.delete(targetSq);
+      } else {
+        state.highlights.set(targetSq, drag.color);
+      }
+    } else if (targetSq && targetSq !== drag.fromSq) {
+      const existingIdx = state.arrows.findIndex(
+        (a) => a.from === drag.fromSq && a.to === targetSq
+      );
+      if (existingIdx >= 0) {
+        if (state.arrows[existingIdx].color === drag.color) {
+          state.arrows.splice(existingIdx, 1);
+        } else {
+          state.arrows[existingIdx].color = drag.color;
+        }
+      } else {
+        state.arrows.push({ from: drag.fromSq, to: targetSq, color: drag.color });
+      }
+    }
+    renderAnnotations();
+  });
 
   el.btnFlip.addEventListener("click", () => {
     state.flipped = !state.flipped;

@@ -1,4 +1,4 @@
-"""Monte Carlo Tree Search (PUCT) guided by the Policy-Value Network."""
+"""Batched Monte Carlo Tree Search (PUCT) guided by the Policy-Value Network."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ class MCTSNode:
 
 
 class MCTS:
-    """AlphaZero-style PUCT search over python-chess boards."""
+    """AlphaZero-style batched PUCT search over python-chess boards."""
 
     def __init__(
         self,
@@ -40,40 +40,63 @@ class MCTS:
         c_puct: float = 1.5,
         dirichlet_alpha: float = 0.3,
         dirichlet_epsilon: float = 0.25,
+        eval_batch_size: int = 8,
     ) -> None:
         self.model = model
         self.device = device
         self.c_puct = c_puct
         self.dirichlet_alpha = dirichlet_alpha
         self.dirichlet_epsilon = dirichlet_epsilon
+        self.eval_batch_size = max(1, eval_batch_size)
 
-    @torch.no_grad()
-    def _evaluate(self, board: chess.Board) -> tuple[np.ndarray, float]:
-        planes = board_to_planes(board)
-        x = torch.from_numpy(planes).unsqueeze(0).to(self.device)
-        logits, value = self.model(x)
-        mask, action_map = legal_action_mask(board)
+    @torch.inference_mode()
+    def _evaluate_batch(
+        self, boards: list[chess.Board]
+    ) -> list[tuple[np.ndarray, float, dict[int, chess.Move]]]:
+        planes_batch = np.stack([board_to_planes(b) for b in boards])
+        x = torch.from_numpy(planes_batch).to(self.device)
+        logits, values = self.model(x)
+        logits_cpu = logits.cpu()
+        values_cpu = values.squeeze(-1).cpu().tolist()
+        if not isinstance(values_cpu, list):
+            values_cpu = [float(values_cpu)]
 
-        logits_1d = logits.squeeze(0).cpu()
-        mask_t = torch.from_numpy(mask)
-        logits_1d[~mask_t] = -1e9
-        priors = F.softmax(logits_1d, dim=0).numpy()
-        return priors, float(value.item()), action_map
+        results: list[tuple[np.ndarray, float, dict[int, chess.Move]]] = []
+        for idx, b in enumerate(boards):
+            mask, action_map = legal_action_mask(b)
+            row = logits_cpu[idx].clone()
+            row[~torch.from_numpy(mask)] = -1e9
+            priors = F.softmax(row, dim=0).numpy()
+            results.append((priors, float(values_cpu[idx]), action_map))
+        return results
 
-    def _expand(self, node: MCTSNode, board: chess.Board) -> float:
-        outcome = board.outcome(claim_draw=True)
-        if outcome is not None:
-            node.is_expanded = True
-            if outcome.winner is None:
-                return 0.0
-            return 1.0 if outcome.winner == board.turn else -1.0
+    @staticmethod
+    def _terminal_value(board: chess.Board, check_claim_draw: bool = False) -> float | None:
+        outcome = board.outcome(claim_draw=check_claim_draw)
+        if outcome is None:
+            return None
+        if outcome.winner is None:
+            return 0.0
+        return 1.0 if outcome.winner == board.turn else -1.0
 
-        priors, value, action_map = self._evaluate(board)
+    @staticmethod
+    def _populate_node(
+        node: MCTSNode,
+        priors: np.ndarray,
+        action_map: dict[int, chess.Move],
+    ) -> None:
         node.action_to_move = action_map
         for action in action_map:
             node.children[action] = MCTSNode(prior=float(priors[action]))
         node.is_expanded = True
-        return value
+
+    @staticmethod
+    def _backpropagate(path: list[MCTSNode], leaf_value: float) -> None:
+        v = -leaf_value
+        for visited_node in reversed(path):
+            visited_node.visit_count += 1
+            visited_node.value_sum += v
+            v = -v
 
     def _add_dirichlet_noise(self, root: MCTSNode) -> None:
         actions = list(root.children.keys())
@@ -94,7 +117,6 @@ class MCTS:
         best_child: MCTSNode | None = None
 
         for action, child in node.children.items():
-            # Prior exploration + Q-value from parent's perspective
             u = self.c_puct * child.prior * sqrt_total / (1 + child.visit_count)
             score = child.q_value + u
             if score > best_score:
@@ -108,14 +130,22 @@ class MCTS:
     def search(
         self,
         board: chess.Board,
-        num_simulations: int = 64,
+        num_simulations: int = 48,
         temperature: float = 0.0,
         add_dirichlet: bool = False,
     ) -> dict[str, Any]:
-        """Run MCTS from `board` and return selected move, pi vector, value, and top candidates."""
+        """Run batched MCTS from `board` and return move, pi vector, value, and top candidates."""
         self.model.eval()
         root = MCTSNode()
-        root_value = self._expand(root, board)
+        eval_cache: dict[Any, tuple[np.ndarray, float, dict[int, chess.Move]]] = {}
+
+        root_term = self._terminal_value(board, check_claim_draw=True)
+        if root_term is not None:
+            raise ValueError("MCTS.search called on a terminal board with no legal moves.")
+
+        priors, root_value, action_map = self._evaluate_batch([board])[0]
+        eval_cache[board._transposition_key()] = (priors, root_value, action_map)
+        self._populate_node(root, priors, action_map)
 
         if not root.children:
             raise ValueError("MCTS.search called on a terminal board with no legal moves.")
@@ -123,34 +153,61 @@ class MCTS:
         if add_dirichlet:
             self._add_dirichlet_noise(root)
 
-        for _ in range(num_simulations):
-            node = root
-            sim_board = board.copy(stack=True)
-            path: list[MCTSNode] = []
+        sims_done = 0
+        while sims_done < num_simulations:
+            batch_target = min(self.eval_batch_size, num_simulations - sims_done)
+            pending: list[tuple[MCTSNode, chess.Board, list[MCTSNode]]] = []
+            in_flight: set[int] = set()
 
-            while node.is_expanded and node.children:
-                action, child = self._select_child(node)
-                sim_board.push(node.action_to_move[action])
-                path.append(child)
-                node = child
+            for _ in range(batch_target):
+                node = root
+                sim_board = board.copy(stack=False)
+                path: list[MCTSNode] = []
 
-            # Evaluate leaf node from leaf's turn perspective
-            if not node.is_expanded:
-                leaf_value = self._expand(node, sim_board)
-            else:
-                # Terminal node reached again
-                outcome = sim_board.outcome(claim_draw=True)
-                if outcome is None or outcome.winner is None:
-                    leaf_value = 0.0
-                else:
-                    leaf_value = 1.0 if outcome.winner == sim_board.turn else -1.0
+                while node.is_expanded and node.children:
+                    action, child = self._select_child(node)
+                    sim_board.push(node.action_to_move[action])
+                    path.append(child)
+                    node = child
 
-            # Backpropagate: each parent edge gets negated value of child's turn perspective
-            v = -leaf_value
-            for visited_node in reversed(path):
-                visited_node.visit_count += 1
-                visited_node.value_sum += v
-                v = -v
+                if id(node) in in_flight:
+                    # Flush current batch before revisiting the same unexpanded leaf
+                    break
+
+                term_val = self._terminal_value(sim_board, check_claim_draw=False)
+                if term_val is not None:
+                    node.is_expanded = True
+                    self._backpropagate(path, term_val)
+                    sims_done += 1
+                    continue
+
+                tkey = sim_board._transposition_key()
+                cached = eval_cache.get(tkey)
+                if cached is not None:
+                    c_priors, c_val, c_map = cached
+                    self._populate_node(node, c_priors, c_map)
+                    self._backpropagate(path, c_val)
+                    sims_done += 1
+                    continue
+
+                # Apply virtual loss while leaf is queued for batched NN evaluation
+                for visited_node in path:
+                    visited_node.visit_count += 1
+                    visited_node.value_sum -= 1.0
+                in_flight.add(id(node))
+                pending.append((node, sim_board, path))
+
+            if pending:
+                evals = self._evaluate_batch([item[1] for item in pending])
+                for (node, sim_board, path), (p_arr, val, amap) in zip(pending, evals):
+                    # Revert virtual loss, then perform true backup
+                    for visited_node in path:
+                        visited_node.visit_count -= 1
+                        visited_node.value_sum += 1.0
+                    eval_cache[sim_board._transposition_key()] = (p_arr, val, amap)
+                    self._populate_node(node, p_arr, amap)
+                    self._backpropagate(path, val)
+                    sims_done += 1
 
         # Build visit-count policy distribution pi of shape (4672,)
         pi = np.zeros(NUM_ACTIONS, dtype=np.float32)
@@ -174,7 +231,6 @@ class MCTS:
         chosen_action = actions[chosen_idx]
         chosen_move = root.action_to_move[chosen_action]
 
-        # Collect top candidates for UI visualization
         total_v = max(int(visits.sum()), 1)
         ranked = sorted(
             actions,
@@ -196,7 +252,6 @@ class MCTS:
                 }
             )
 
-        # Weighted root Q across children reflects search-refined board evaluation
         if visits.sum() > 0:
             refined_value = float(
                 sum(root.children[a].visit_count * root.children[a].q_value for a in actions)
