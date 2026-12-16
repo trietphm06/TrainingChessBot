@@ -7,7 +7,8 @@ An **AlphaZero-mini** chess bot built with **PyTorch**, **Monte Carlo Tree Searc
 - **Continual Game-by-Game Learning**: Automatically updates the Policy + Value neural network after every human-vs-bot game or self-play episode.
 - **Persistent Brain & One-Click Reset**:
   - Trained weights, replay buffer, and metrics are persisted automatically under `data/` (`checkpoints/latest.pt`, `replay_buffer.npz`, `metrics.json`) so the bot remembers what it learned across restarts.
-  - Includes a **Reset Trí Nhớ (Reset Brain)** button with confirmation dialog in the Web UI (`POST /api/training/reset`) to wipe learned weights and return to `Gen 0`.
+  - Includes a **Reset Brain** button with confirmation dialog in the Web UI (`POST /api/training/reset`) to wipe learned weights and return to `Gen 0` (100 Elo).
+  - Supports **Quick Batch Self-Play** (`+10`, `+25`, `+50`, `+100` games) or continuous background self-play with live progress tracking.
 - **Interactive Web Studio**: Click or drag-and-drop chessboard, promotion picker, live evaluation bar, top MCTS candidate move breakdown, Loss / Elo progression charts, and PGN game history replay.
 - **Apple Silicon & CPU Ready**: Automatically trains on `mps` (Apple Silicon GPU) or `cuda` when available, with low-latency CPU MCTS inference.
 

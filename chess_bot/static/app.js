@@ -132,13 +132,13 @@ function renderStatus(status) {
   if (!status) return;
   el.hdrGen.textContent = `Gen ${status.generation}`;
   el.hdrElo.textContent = Math.round(status.elo_estimate);
-  el.hdrGames.textContent = `${status.total_games} (${status.human_games} người)`;
-  el.hdrPos.textContent = `${status.total_positions} thế cờ`;
+  el.hdrGames.textContent = `${status.total_games} (${status.human_games} human)`;
+  el.hdrPos.textContent = `${status.total_positions} positions`;
   el.hdrDevice.textContent = status.train_device;
 
-  el.trainBadge.textContent = status.is_training ? "Đang tự học" : "Đang nghỉ";
+  el.trainBadge.textContent = status.is_training ? "Training" : "Idle";
   el.trainBadge.className = `status-badge ${status.is_training ? "running" : "idle"}`;
-  el.btnToggleTrain.textContent = status.is_training ? "Tạm dừng Self-Play" : "Bắt đầu Self-Play";
+  el.btnToggleTrain.textContent = status.is_training ? "Pause Self-Play" : "Start Self-Play";
   el.btnStepTrain.disabled = status.is_training;
   el.batchTrainButtons.forEach((btn) => {
     btn.disabled = status.is_training;
@@ -148,7 +148,7 @@ function renderStatus(status) {
     const target = status.target_selfplay_games;
     const pct = Math.min(100, Math.round((done / target) * 100));
     el.trainProgressWrap.classList.remove("hidden");
-    el.trainProgressText.textContent = `Tiến độ lô tự học: ${done} / ${target} ván`;
+    el.trainProgressText.textContent = `Batch progress: ${done} / ${target} games`;
     el.trainProgressPct.textContent = `${pct}%`;
     el.trainProgressFill.style.width = `${pct}%`;
   } else {
@@ -261,10 +261,10 @@ function renderBoard() {
   // Update player strips & turn indicator
   const humanIsWhite = g.human_color === "white";
   const topIsWhite = state.flipped ? true : false;
-  const topLabel = topIsWhite === humanIsWhite ? "Bạn" : `Bot (Gen ${g.bot_status.generation})`;
-  const botLabel = !topIsWhite === humanIsWhite ? "Bạn" : `Bot (Gen ${g.bot_status.generation})`;
-  el.topName.textContent = `${topLabel} (${topIsWhite ? "Trắng" : "Đen"})`;
-  el.bottomName.textContent = `${botLabel} (${!topIsWhite ? "Trắng" : "Đen"})`;
+  const topLabel = topIsWhite === humanIsWhite ? "You" : `Bot (Gen ${g.bot_status.generation})`;
+  const botLabel = !topIsWhite === humanIsWhite ? "You" : `Bot (Gen ${g.bot_status.generation})`;
+  el.topName.textContent = `${topLabel} (${topIsWhite ? "White" : "Black"})`;
+  el.bottomName.textContent = `${botLabel} (${!topIsWhite ? "White" : "Black"})`;
 
   const topActive = g.status === "playing" && ((topIsWhite && g.turn === "white") || (!topIsWhite && g.turn === "black"));
   const bottomActive = g.status === "playing" && !topActive;
@@ -300,12 +300,12 @@ function renderMovesList(movesSan) {
 
 function renderBotAnalysis(analysis) {
   if (!analysis) {
-    el.botMeta.textContent = "Chờ nước đi...";
+    el.botMeta.textContent = "Waiting for move...";
     el.evalWhite.style.height = "50%";
     el.evalLabel.textContent = "0.00";
     const p = document.createElement("p");
     p.className = "muted";
-    p.textContent = "Hãy đi một nước để xem phân tích MCTS.";
+    p.textContent = "Play a move to inspect MCTS search statistics.";
     el.candidates.replaceChildren(p);
     return;
   }
@@ -353,14 +353,14 @@ function renderGameBanner(g) {
   }
 
   el.banner.classList.remove("hidden");
-  let resultText = "Hòa";
-  if (g.winner === "white") resultText = "Quân Trắng thắng";
-  else if (g.winner === "black") resultText = "Quân Đen thắng";
+  let resultText = "Draw";
+  if (g.winner === "white") resultText = "White wins";
+  else if (g.winner === "black") resultText = "Black wins";
 
-  let msg = `Ván đấu kết thúc (${g.termination}): ${resultText}.`;
+  let msg = `Game over (${g.termination}): ${resultText}.`;
   if (g.learned && g.learning_summary) {
     const s = g.learning_summary;
-    msg += ` Bot đã học ngay từ ván này → Gen ${s.generation} (Loss: ${s.total_loss.toFixed(3)}, +${s.samples_added} mẫu).`;
+    msg += ` Bot learned from this game → Gen ${s.generation} (Loss: ${s.total_loss.toFixed(3)}, +${s.samples_added} samples).`;
   }
   el.banner.textContent = msg;
 }
@@ -413,7 +413,7 @@ async function submitMove(uci) {
   if (!state.game || state.busy) return;
   state.busy = true;
   state.selectedSquare = null;
-  el.botMeta.textContent = "Bot đang suy nghĩ (MCTS)...";
+  el.botMeta.textContent = "Bot is thinking (MCTS)...";
 
   try {
     const updated = await apiJson(`/api/game/${state.game.game_id}/move`, {
@@ -427,7 +427,7 @@ async function submitMove(uci) {
       refreshHistory();
     }
   } catch (err) {
-    alert(`Lỗi nước đi: ${err.message}`);
+    alert(`Invalid move: ${err.message}`);
   } finally {
     state.busy = false;
     renderBoard();
@@ -449,7 +449,7 @@ async function startNewGame() {
     renderStatus(data.bot_status);
     renderBoard();
   } catch (err) {
-    alert(`Không thể tạo ván mới: ${err.message}`);
+    alert(`Could not start new game: ${err.message}`);
   } finally {
     state.busy = false;
     renderBoard();
@@ -543,22 +543,22 @@ function renderHistory(data) {
       { color: "#4ade80", values: hist.map((h) => h.total_loss) },
       { color: "#60a5fa", values: hist.map((h) => h.value_loss) },
     ],
-    "Chưa có dữ liệu loss"
+    "No loss data yet"
   );
   drawLineChart(
     el.chartElo,
     [{ color: "#fbbf24", values: hist.map((h) => h.elo_estimate) }],
-    "Chưa có dữ liệu Elo"
+    "No Elo data yet"
   );
 
   const games = data.recent_games || [];
-  el.historyCount.textContent = `${data.status.total_games} ván tổng cộng`;
+  el.historyCount.textContent = `${data.status.total_games} total games`;
   if (games.length === 0) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = 5;
     td.className = "muted";
-    td.textContent = "Chưa có ván nào được học.";
+    td.textContent = "No games learned yet.";
     tr.appendChild(td);
     el.recentGamesBody.replaceChildren(tr);
     return;
@@ -572,7 +572,7 @@ function renderHistory(data) {
     tdId.textContent = gm.white + " vs " + gm.black;
 
     const tdSrc = document.createElement("td");
-    tdSrc.textContent = gm.source === "human" ? "Với người" : "Tự đấu";
+    tdSrc.textContent = gm.source === "human" ? "Human" : "Self-Play";
 
     const tdRes = document.createElement("td");
     tdRes.textContent = `${gm.result} (${gm.termination})`;
@@ -584,7 +584,7 @@ function renderHistory(data) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn btn-ghost";
-    btn.textContent = "Xem";
+    btn.textContent = "View";
     btn.addEventListener("click", () => {
       el.pgnTitle.textContent = `${gm.white} vs ${gm.black} (${gm.result})`;
       el.pgnBody.textContent = gm.pgn;
@@ -662,7 +662,7 @@ function wireEvents() {
 
   el.btnStepTrain.addEventListener("click", async () => {
     el.btnStepTrain.disabled = true;
-    el.trainMsg.textContent = "Đang chạy 1 ván self-play & cập nhật mạng neural...";
+    el.trainMsg.textContent = "Running 1 self-play game & updating neural network...";
     try {
       const sims = Math.max(8, Math.min(200, Number(el.inputTrainSims.value) || 32));
       await apiJson("/api/training/step", {
@@ -717,7 +717,7 @@ function wireEvents() {
 
   el.btnEvalBaseline.addEventListener("click", async () => {
     el.btnEvalBaseline.disabled = true;
-    el.trainMsg.textContent = "Đang cho Bot đấu 4 ván kiểm tra với Baseline...";
+    el.trainMsg.textContent = "Evaluating Bot in a 4-game match vs Baseline...";
     try {
       await apiJson("/api/training/evaluate", { method: "POST" });
       await refreshHistory();
@@ -744,7 +744,7 @@ function wireEvents() {
       await refreshHistory();
       await startNewGame();
     } catch (err) {
-      alert(`Không thể reset: ${err.message}`);
+      alert(`Failed to reset: ${err.message}`);
     } finally {
       el.btnConfirmReset.disabled = false;
     }

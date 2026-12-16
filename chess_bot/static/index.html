@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -12,43 +12,43 @@
       <div class="brand-mark" aria-hidden="true">♞</div>
       <div>
         <h1>TrainingChestBot</h1>
-        <p class="subtitle">AlphaZero-mini • Tự học qua từng ván đấu</p>
+        <p class="subtitle">AlphaZero-mini • Continual game-by-game learning</p>
       </div>
     </div>
 
     <div class="stat-pills" aria-live="polite">
       <div class="pill">
-        <span class="pill-label">Thế hệ</span>
+        <span class="pill-label">Generation</span>
         <strong id="hdr-gen">Gen 0</strong>
       </div>
       <div class="pill">
-        <span class="pill-label">Elo ước lượng</span>
+        <span class="pill-label">Est. Elo</span>
         <strong id="hdr-elo">100</strong>
       </div>
       <div class="pill">
-        <span class="pill-label">Ván đã học</span>
+        <span class="pill-label">Games Learned</span>
         <strong id="hdr-games">0</strong>
       </div>
       <div class="pill">
-        <span class="pill-label">Bộ nhớ</span>
-        <strong id="hdr-positions">0 thế cờ</strong>
+        <span class="pill-label">Replay Buffer</span>
+        <strong id="hdr-positions">0 positions</strong>
       </div>
       <div class="pill">
-        <span class="pill-label">Thiết bị</span>
+        <span class="pill-label">Device</span>
         <strong id="hdr-device">cpu</strong>
       </div>
     </div>
 
-    <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="Đổi giao diện sáng/tối">
+    <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="Toggle light/dark theme">
       ☀ / ☾
     </button>
   </header>
 
   <main class="workspace">
     <!-- Left: Board + Controls -->
-    <section class="board-column" aria-label="Bàn cờ tương tác">
+    <section class="board-column" aria-label="Interactive Chessboard">
       <div class="board-stage">
-        <div class="eval-bar-wrap" title="Đánh giá thế cờ (Trắng + / Đen -)">
+        <div class="eval-bar-wrap" title="Position Evaluation (White + / Black -)">
           <div class="eval-bar-track">
             <div id="eval-bar-white" class="eval-bar-white" style="height: 50%;"></div>
           </div>
@@ -57,14 +57,14 @@
 
         <div class="board-shell">
           <div class="player-strip" id="top-player-strip">
-            <span class="player-badge" id="top-player-name">Bot (Đen)</span>
+            <span class="player-badge" id="top-player-name">Bot (Black)</span>
             <span class="turn-dot" id="top-turn-dot"></span>
           </div>
 
-          <div id="chessboard" class="chessboard" role="grid" aria-label="Bàn cờ vua 8x8"></div>
+          <div id="chessboard" class="chessboard" role="grid" aria-label="8x8 Chessboard"></div>
 
           <div class="player-strip" id="bottom-player-strip">
-            <span class="player-badge" id="bottom-player-name">Bạn (Trắng)</span>
+            <span class="player-badge" id="bottom-player-name">You (White)</span>
             <span class="turn-dot" id="bottom-turn-dot"></span>
           </div>
         </div>
@@ -75,28 +75,28 @@
       <div class="controls-card">
         <div class="control-row">
           <label class="field">
-            <span>Phe của bạn</span>
+            <span>Your Side</span>
             <select id="select-color">
-              <option value="white" selected>Quân Trắng</option>
-              <option value="black">Quân Đen</option>
-              <option value="random">Ngẫu nhiên</option>
+              <option value="white" selected>White</option>
+              <option value="black">Black</option>
+              <option value="random">Random</option>
             </select>
           </label>
           <label class="field">
-            <span>Độ sâu MCTS</span>
+            <span>MCTS Depth</span>
             <select id="select-sims">
-              <option value="32">Nhanh (32 sims)</option>
-              <option value="64" selected>Cân bằng (64 sims)</option>
-              <option value="128">Sâu (128 sims)</option>
+              <option value="32">Fast (32 sims)</option>
+              <option value="64" selected>Balanced (64 sims)</option>
+              <option value="128">Deep (128 sims)</option>
             </select>
           </label>
         </div>
 
         <div class="button-row">
-          <button id="btn-new-game" class="btn btn-primary" type="button">Ván mới</button>
-          <button id="btn-undo" class="btn btn-secondary" type="button">Đi lại</button>
-          <button id="btn-flip" class="btn btn-secondary" type="button">Đảo bàn cờ</button>
-          <button id="btn-resign" class="btn btn-danger" type="button">Đầu hàng &amp; Học</button>
+          <button id="btn-new-game" class="btn btn-primary" type="button">New Game</button>
+          <button id="btn-undo" class="btn btn-secondary" type="button">Undo</button>
+          <button id="btn-flip" class="btn btn-secondary" type="button">Flip Board</button>
+          <button id="btn-resign" class="btn btn-danger" type="button">Resign &amp; Learn</button>
         </div>
       </div>
     </section>
@@ -105,44 +105,44 @@
     <section class="intel-column">
       <div class="card">
         <div class="card-header">
-          <h2>Bộ Não Bot (MCTS)</h2>
-          <span id="bot-think-meta" class="muted">Chờ nước đi...</span>
+          <h2>Bot Brain (MCTS)</h2>
+          <span id="bot-think-meta" class="muted">Waiting for move...</span>
         </div>
 
         <div class="subgrid-two">
           <div>
-            <h3 class="mini-title">Nước đi Bot cân nhắc</h3>
+            <h3 class="mini-title">Top Candidate Moves</h3>
             <div id="candidates-list" class="candidates-list">
-              <p class="muted">Hãy đi một nước để xem phân tích MCTS.</p>
+              <p class="muted">Play a move to inspect MCTS search statistics.</p>
             </div>
           </div>
           <div>
-            <h3 class="mini-title">Biên bản ván đấu</h3>
-            <div id="moves-list" class="moves-list" aria-label="Danh sách nước đi"></div>
+            <h3 class="mini-title">Move History</h3>
+            <div id="moves-list" class="moves-list" aria-label="Move history"></div>
           </div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h2>Phòng Huấn Luyện Tự Học</h2>
-          <span id="train-state-badge" class="status-badge idle">Đang nghỉ</span>
+          <h2>Self-Learning Training Lab</h2>
+          <span id="train-state-badge" class="status-badge idle">Idle</span>
         </div>
         <p id="train-status-msg" class="muted small-text">
-          Bot tự động học sau mỗi ván đấu với bạn, hoặc bạn có thể cho bot tự đấu (self-play) để tăng sức mạnh.
+          The bot automatically learns after every game against you, or you can run self-play batches to train it faster.
         </p>
 
-        <div class="batch-row" aria-label="Tự học nhanh theo lô">
-          <span class="batch-label">Tự học nhanh:</span>
-          <button class="btn btn-secondary btn-batch-train" type="button" data-games="10">+10 Ván</button>
-          <button class="btn btn-secondary btn-batch-train" type="button" data-games="25">+25 Ván</button>
-          <button class="btn btn-secondary btn-batch-train" type="button" data-games="50">+50 Ván</button>
-          <button class="btn btn-secondary btn-batch-train" type="button" data-games="100">+100 Ván</button>
+        <div class="batch-row" aria-label="Quick batch self-play">
+          <span class="batch-label">Quick Batch:</span>
+          <button class="btn btn-secondary btn-batch-train" type="button" data-games="10">+10 Games</button>
+          <button class="btn btn-secondary btn-batch-train" type="button" data-games="25">+25 Games</button>
+          <button class="btn btn-secondary btn-batch-train" type="button" data-games="50">+50 Games</button>
+          <button class="btn btn-secondary btn-batch-train" type="button" data-games="100">+100 Games</button>
         </div>
 
         <div id="train-progress-wrap" class="train-progress-wrap hidden">
           <div class="train-progress-head">
-            <span id="train-progress-text">Đang chạy lô tự học...</span>
+            <span id="train-progress-text">Running self-play batch...</span>
             <span id="train-progress-pct">0%</span>
           </div>
           <div class="cand-bar">
@@ -152,49 +152,49 @@
 
         <div class="train-controls">
           <label class="field compact">
-            <span>Sims/nước</span>
+            <span>Sims/move</span>
             <input id="input-train-sims" type="number" min="8" max="200" value="32" />
           </label>
           <label class="field compact">
-            <span>Số ván (trống = liên tục)</span>
+            <span>Games (blank = continuous)</span>
             <input id="input-train-games" type="number" min="1" max="5000" placeholder="∞" />
           </label>
-          <button id="btn-step-train" class="btn btn-secondary" type="button">+1 Ván Tự Học</button>
-          <button id="btn-toggle-train" class="btn btn-primary" type="button">Bắt đầu Self-Play</button>
-          <button id="btn-eval-baseline" class="btn btn-ghost" type="button">Đấu Kiểm Tra</button>
-          <button id="btn-reset-brain" class="btn btn-danger" type="button">Reset Trí Nhớ</button>
+          <button id="btn-step-train" class="btn btn-secondary" type="button">+1 Self-Play Game</button>
+          <button id="btn-toggle-train" class="btn btn-primary" type="button">Start Self-Play</button>
+          <button id="btn-eval-baseline" class="btn btn-ghost" type="button">Evaluate vs Baseline</button>
+          <button id="btn-reset-brain" class="btn btn-danger" type="button">Reset Brain</button>
         </div>
 
         <div class="charts-grid">
           <div class="chart-box">
-            <div class="chart-title">Loss qua các ván (Total / Value)</div>
-            <svg id="chart-loss" class="chart-svg" viewBox="0 0 360 130" aria-label="Biểu đồ Loss"></svg>
+            <div class="chart-title">Training Loss (Total / Value)</div>
+            <svg id="chart-loss" class="chart-svg" viewBox="0 0 360 130" aria-label="Loss chart"></svg>
           </div>
           <div class="chart-box">
-            <div class="chart-title">Elo ước lượng theo thế hệ</div>
-            <svg id="chart-elo" class="chart-svg" viewBox="0 0 360 130" aria-label="Biểu đồ Elo"></svg>
+            <div class="chart-title">Estimated Elo Over Generations</div>
+            <svg id="chart-elo" class="chart-svg" viewBox="0 0 360 130" aria-label="Elo chart"></svg>
           </div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h2>Các ván Bot đã học gần đây</h2>
-          <span id="history-count" class="muted">0 ván</span>
+          <h2>Recently Learned Games</h2>
+          <span id="history-count" class="muted">0 games</span>
         </div>
         <div class="table-wrap">
           <table class="games-table">
             <thead>
               <tr>
-                <th>Ván</th>
-                <th>Nguồn</th>
-                <th>Kết quả</th>
-                <th>Số nước</th>
+                <th>Match</th>
+                <th>Source</th>
+                <th>Result</th>
+                <th>Plies</th>
                 <th>PGN</th>
               </tr>
             </thead>
             <tbody id="recent-games-body">
-              <tr><td colspan="5" class="muted">Chưa có ván nào được học.</td></tr>
+              <tr><td colspan="5" class="muted">No games learned yet.</td></tr>
             </tbody>
           </table>
         </div>
@@ -204,32 +204,32 @@
 
   <!-- Native Promotion Modal -->
   <dialog id="promo-dialog" class="modal">
-    <h3>Chọn quân phong cấp</h3>
+    <h3>Choose Promotion Piece</h3>
     <div class="promo-choices">
-      <button type="button" class="promo-btn" data-piece="q">♕ Hậu</button>
-      <button type="button" class="promo-btn" data-piece="r">♖ Xe</button>
-      <button type="button" class="promo-btn" data-piece="b">♗ Tượng</button>
-      <button type="button" class="promo-btn" data-piece="n">♘ Mã</button>
+      <button type="button" class="promo-btn" data-piece="q">♕ Queen</button>
+      <button type="button" class="promo-btn" data-piece="r">♖ Rook</button>
+      <button type="button" class="promo-btn" data-piece="b">♗ Bishop</button>
+      <button type="button" class="promo-btn" data-piece="n">♘ Knight</button>
     </div>
   </dialog>
 
   <!-- Native Reset Confirmation Modal -->
   <dialog id="reset-dialog" class="modal">
-    <h3>Xóa toàn bộ trí nhớ của Bot?</h3>
+    <h3>Reset Bot Brain?</h3>
     <p class="small-text muted">
-      Hành động này sẽ xóa toàn bộ trọng số đã học, replay buffer và lịch sử ván đấu, đưa bot về lại Gen 0.
+      This will delete all learned neural weights, replay buffer samples, and game history, returning the bot to Gen 0 (100 Elo).
     </p>
     <div class="button-row">
-      <button id="btn-cancel-reset" class="btn btn-secondary" type="button">Hủy</button>
-      <button id="btn-confirm-reset" class="btn btn-danger" type="button">Xác nhận Reset</button>
+      <button id="btn-cancel-reset" class="btn btn-secondary" type="button">Cancel</button>
+      <button id="btn-confirm-reset" class="btn btn-danger" type="button">Confirm Reset</button>
     </div>
   </dialog>
 
   <!-- Native PGN Modal -->
   <dialog id="pgn-dialog" class="modal modal-wide">
     <div class="modal-head">
-      <h3 id="pgn-modal-title">Biên bản ván đấu (PGN)</h3>
-      <button id="btn-close-pgn" class="btn btn-ghost" type="button">Đóng</button>
+      <h3 id="pgn-modal-title">Game Transcript (PGN)</h3>
+      <button id="btn-close-pgn" class="btn btn-ghost" type="button">Close</button>
     </div>
     <pre id="pgn-modal-body" class="pgn-pre"></pre>
   </dialog>

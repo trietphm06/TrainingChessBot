@@ -653,7 +653,7 @@ class ChessBotTrainer:
             self.recent_games = []
             self.session_games_done = 0
             self.target_selfplay_games = None
-            self.training_status_msg = "Đã reset trí nhớ về Gen 0"
+            self.training_status_msg = "Brain reset to Gen 0"
 
             self._latest_ckpt_path().unlink(missing_ok=True)
             self.config.replay_path.with_suffix(".npz").unlink(missing_ok=True)
